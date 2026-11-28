@@ -876,7 +876,6 @@ def build_svg_block(charts_to_render):
                     f'</defs>'
                 )
                 svg_parts.append(f'<rect x="{PAD_L}" y="{y_freeze}" width="{PLOT_W}" height="{bot_pad - y_freeze}" fill="url(#{freeze_grad_id})"/>')
-                svg_parts.append(f'<line x1="{PAD_L}" y1="{y_freeze}" x2="{W-PAD_R}" y2="{y_freeze}" stroke="#3b82f6" stroke-width="1" stroke-dasharray="3,3" opacity="0.85"/>')
 
             pts_t = make_points(slice_data["temp"], min_t, max_t, top_pad, bot_pad)
             pts_f = make_points(slice_data["feels"], min_t, max_t, top_pad, bot_pad)
@@ -1004,17 +1003,20 @@ def build_svg_block(charts_to_render):
             if hhx > W - PAD_R - 45:
                 hhx = W - PAD_R - 45
 
-            # Collision Avoidance: Check vs Rain Prob pill AND 24h Total mm pill in top right corner
+            # Enhanced Multi-Pillar Collision Avoidance Shield
             total_24h = sum(mms[:24])
             tot_pill_x = W - PAD_R - 22 if total_24h >= 0.05 else -999
 
-            if abs(hhx - px_prob) < 38 and abs(hhy - py_prob) < 18:
-                hhx = min(W - PAD_R - 22, hhx + 42) if hhx + 42 <= W - PAD_R - 22 else max(PAD_L + 22, hhx - 42)
-            if tot_pill_x > 0 and abs(hhx - tot_pill_x) < 44 and abs(hhy - (y0 + 9.5)) < 16:
+            # If High Humidity pill clashes with Rain Probability pill, peak mm pill, or top-right 24h Total pill
+            if abs(hhx - px_prob) < 42 and abs(hhy - py_prob) < 18:
+                hhx = min(W - PAD_R - 22, hhx + 46) if hhx + 46 <= W - PAD_R - 22 else max(PAD_L + 22, hhx - 46)
+            if max_mm > 0.0 and abs(hhx - px_mm) < 44 and abs(hhy - (py_mm + 4)) < 18:
                 hhx = max(PAD_L + 22, hhx - 46)
+            if tot_pill_x > 0 and abs(hhx - tot_pill_x) < 46 and abs(hhy - (y0 + 9.5)) < 18:
+                hhx = max(PAD_L + 22, hhx - 48)
 
-            if abs(lhx - px_prob) < 38 and abs(lhy - py_prob) < 18:
-                lhx = min(W - PAD_R - 22, lhx + 42) if lhx + 42 <= W - PAD_R - 22 else max(PAD_L + 22, lhx - 42)
+            if abs(lhx - px_prob) < 42 and abs(lhy - py_prob) < 18:
+                lhx = min(W - PAD_R - 22, lhx + 46) if lhx + 46 <= W - PAD_R - 22 else max(PAD_L + 22, lhx - 46)
 
             svg_parts.append(f'<rect x="{hhx-19}" y="{hhy-6.5}" width="38" height="13" fill="#1f1f1f" stroke="#16a085" stroke-width="0.85" rx="2.5"/>')
             svg_parts.append(f'<text x="{hhx}" y="{hhy+3.5}" font-size="9.5" font-weight="700" fill="#ffffff" text-anchor="middle">{max_h_int}</text>')
