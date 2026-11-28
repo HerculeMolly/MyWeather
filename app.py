@@ -29,6 +29,8 @@ if "lang" not in st.session_state:
     st.session_state.lang = "en"
 if "active_expander" not in st.session_state:
     st.session_state.active_expander = None
+if "swap_locs" not in st.session_state:
+    st.session_state.swap_locs = st.query_params.get("swap_locs", "0") == "1"
 
 # Load Graph Order from Query Params if present
 if "g_order" in st.query_params:
@@ -88,15 +90,28 @@ if "lat" not in st.session_state:
     st.session_state.lon = -0.1285
     st.session_state.city = "Peterborough"
 
-lat = st.session_state.lat
-lon = st.session_state.lon
-city_name = st.session_state.city
+base_lat = st.session_state.lat
+base_lon = st.session_state.lon
+base_city = st.session_state.city
+
+# Determine Effective Locations based on Swap toggle
+if st.session_state.swap_locs and st.session_state.loc2:
+    lat = st.session_state.loc2["lat"]
+    lon = st.session_state.loc2["lon"]
+    city_name = st.session_state.loc2["name"]
+    effective_loc2 = {"lat": base_lat, "lon": base_lon, "name": base_city}
+else:
+    lat = base_lat
+    lon = base_lon
+    city_name = base_city
+    effective_loc2 = st.session_state.loc2
 
 # LocalStorage Sync Bridge
 loc2_js_lat = str(st.session_state.loc2["lat"]) if st.session_state.loc2 else ""
 loc2_js_lon = str(st.session_state.loc2["lon"]) if st.session_state.loc2 else ""
 loc2_js_name = st.session_state.loc2["name"].replace('"', '\\"') if st.session_state.loc2 else ""
 loc2_js_en = "1" if st.session_state.loc2_enabled else "0"
+swap_js_val = "1" if st.session_state.swap_locs else "0"
 has_loc2_url = "true" if ("loc2_lat" in st.query_params) else "false"
 has_loc1_url = "true" if ("lat" in st.query_params) else "false"
 g_order_str = ",".join(st.session_state.graph_order)
@@ -161,6 +176,7 @@ TRANSLATIONS = {
         "clear_btn": "Clear 2nd Location",
         "reset_btn": "Reset Default",
         "toggle_loc2": "Show 2nd Location Overlays",
+        "swap_label": "Swap Locations",
         "units_head": "Units, Lang & Graph Order (Top 4 Main)",
         "graphs": {
             "temp": "Temp & Feels",
@@ -186,6 +202,7 @@ TRANSLATIONS = {
         "clear_btn": "Effacer 2e Lieu",
         "reset_btn": "Réinitialiser",
         "toggle_loc2": "Afficher les courbes du 2e lieu",
+        "swap_label": "Inverser les emplacements",
         "units_head": "Unités, Langue & Ordre (4 Principaux)",
         "graphs": {
             "temp": "Temp & Ressenti",
@@ -210,6 +227,7 @@ TRANSLATIONS = {
         "clear_btn": "Löschen",
         "reset_btn": "Zurücksetzen",
         "toggle_loc2": "2. Standort einblenden",
+        "swap_label": "Standorte tauschen",
         "units_head": "Einheiten, Sprache & Folge (Top 4)",
         "graphs": {
             "temp": "Temp & Gefühlt",
@@ -234,6 +252,7 @@ TRANSLATIONS = {
         "clear_btn": "Quitar",
         "reset_btn": "Restablecer",
         "toggle_loc2": "Mostrar superposición 2ª ubicación",
+        "swap_label": "Intercambiar ubicaciones",
         "units_head": "Unidades, Idioma y Orden (Top 4)",
         "graphs": {
             "temp": "Temp y Sens.",
@@ -655,8 +674,8 @@ else:
         sunset_hours = [17]
 
 slice_data_2 = None
-if st.session_state.loc2 and st.session_state.loc2_enabled:
-    d2, stale2 = get_weather_with_fallback(st.session_state.loc2["lat"], st.session_state.loc2["lon"])
+if effective_loc2 and st.session_state.loc2_enabled:
+    d2, stale2 = get_weather_with_fallback(effective_loc2["lat"], effective_loc2["lon"])
     if d2 and "hourly" in d2 and not stale2:
         h2 = d2["hourly"]
         t2 = h2["time"]
@@ -699,9 +718,10 @@ if st.session_state.unit_wind == "mph":
 
 # 6. Header Row
 badge_cls = "stale-badge" if is_stale else ""
+loc2_pill_name = effective_loc2["name"] if effective_loc2 else ""
 loc2_pill = (
-    f'<span style="font-size:0.68rem; opacity:0.75; margin-left:6px;">⋯ {st.session_state.loc2["name"]}</span>'
-    if (st.session_state.loc2 and st.session_state.loc2_enabled)
+    f'<span style="font-size:0.68rem; opacity:0.75; margin-left:6px;">⋯ {loc2_pill_name}</span>'
+    if (effective_loc2 and st.session_state.loc2_enabled)
     else ""
 )
 
@@ -850,7 +870,7 @@ def build_svg_block(charts_to_render):
         if row_idx > 0:
             svg_parts.append(f'<line x1="0" y1="{y0}" x2="{W}" y2="{y0}" stroke="rgba(128,128,128,0.55)" stroke-width="1"/>')
 
-        # Background Midnight Line (Renders first so icons & pills cover it)
+        # Background Midnight Line
         svg_parts.append(f'<line x1="{midnight_x:.1f}" y1="{y0}" x2="{midnight_x:.1f}" y2="{y1}" stroke="currentColor" stroke-width="1" opacity="0.25"/>')
 
         if metric == "temp":
@@ -935,7 +955,6 @@ def build_svg_block(charts_to_render):
             svg_parts.append(f'<g transform="translate({dx-11}, {dy})">{arrow_svg}</g>')
             svg_parts.append(f'<text x="{dx+4}" y="{dy+3.5}" font-size="9.5" font-weight="700" fill="#ef4444" text-anchor="middle">{abs_diff_str}</text>')
 
-            # Embedded Temp Icon
             svg_parts.append(f'<rect x="{icon_x}" y="{y0+3}" width="18" height="18" rx="3" fill="#1f1f1f" stroke="currentColor" stroke-width="0.75" opacity="0.85"/>')
             svg_parts.append(f'<g transform="translate({icon_x+9}, {y0+12})">')
             svg_parts.append('<path d="M0 -6 v5.5 a2 2 0 1 1 -1.5 0 v-5.5 a1.5 1.5 0 1 1 3 0 z" fill="#ef4444"/>')
@@ -1004,7 +1023,6 @@ def build_svg_block(charts_to_render):
             if hhx > W - PAD_R - 45:
                 hhx = W - PAD_R - 45
 
-            # Enhanced Multi-Pillar Collision Avoidance Shield
             total_24h = sum(mms[:24])
             tot_pill_x = W - PAD_R - 22 if total_24h >= 0.05 else -999
 
@@ -1024,7 +1042,6 @@ def build_svg_block(charts_to_render):
             svg_parts.append(f'<rect x="{lhx-19}" y="{lhy-6.5}" width="38" height="13" fill="#1f1f1f" stroke="#16a085" stroke-width="0.85" rx="2.5"/>')
             svg_parts.append(f'<text x="{lhx}" y="{lhy+3.5}" font-size="9.5" font-weight="700" fill="#ffffff" text-anchor="middle">{min_h_int}</text>')
 
-            # Embedded Rain/Humidity Icon
             svg_parts.append(f'<rect x="{icon_x}" y="{y0+3}" width="18" height="18" rx="3" fill="#1f1f1f" stroke="currentColor" stroke-width="0.75" opacity="0.85"/>')
             svg_parts.append(f'<g transform="translate({icon_x+9}, {y0+12})">')
             svg_parts.append('<path d="M-5 1 C-5 -3.5, 5 -3.5, 5 1 C 2.5 0, -2.5 0, -5 1 Z" fill="#2980b9"/>')
@@ -1117,7 +1134,6 @@ def build_svg_block(charts_to_render):
                     f"</g>"
                 )
 
-            # Embedded Wind Icon
             svg_parts.append(f'<rect x="{icon_x}" y="{y0+3}" width="18" height="18" rx="3" fill="#1f1f1f" stroke="currentColor" stroke-width="0.75" opacity="0.85"/>')
             svg_parts.append(f'<g transform="translate({icon_x+9}, {y0+12})">')
             svg_parts.append('<path d="M-5 -2 c3 0 5 -1.8 5 -3.8 a1.5 1.5 0 0 0 -3 -1.5 c-2 0 -3.5 2 -3.5 4.5 h6.5" fill="none" stroke="#64748b" stroke-width="1.2" stroke-linecap="round"/>')
@@ -1205,7 +1221,6 @@ def build_svg_block(charts_to_render):
                 svg_parts.append(f'<rect x="{badge_x-9}" y="{y_danger-11:.1f}" width="18" height="11" fill="#d1d5db" stroke="#ef4444" stroke-width="0.9" rx="2"/>')
                 svg_parts.append(f'<text x="{badge_x}" y="{y_danger-3:.1f}" font-size="8.5" font-weight="600" fill="#1f1f1f" text-anchor="middle">{d_label}</text>')
 
-            # Embedded Visibility Icon
             svg_parts.append(f'<rect x="{icon_x}" y="{y0+3}" width="18" height="18" rx="3" fill="#1f1f1f" stroke="currentColor" stroke-width="0.75" opacity="0.85"/>')
             svg_parts.append(f'<g transform="translate({icon_x+9}, {y0+12})">')
             svg_parts.append('<path d="M-5.5 0 C-3 -3.5, 3 -3.5, 5.5 0 C 3 3.5, -3 3.5, -5.5 0 Z" fill="none" stroke="#16a085" stroke-width="1.2"/>')
@@ -1260,7 +1275,6 @@ def build_svg_block(charts_to_render):
                     svg_parts.append(f'<rect x="{tx-18}" y="{ty+5}" width="36" height="13" fill="#1f1f1f" stroke="#8e44ad" stroke-width="0.85" rx="2.5"/>')
                     svg_parts.append(f'<text x="{tx}" y="{ty+14.5}" font-size="9" font-weight="700" fill="#ffffff" text-anchor="middle">{trend_txt}</text>')
 
-            # Embedded Pressure Icon
             svg_parts.append(f'<rect x="{icon_x}" y="{y0+3}" width="18" height="18" rx="3" fill="#1f1f1f" stroke="currentColor" stroke-width="0.75" opacity="0.85"/>')
             svg_parts.append(f'<g transform="translate({icon_x+9}, {y0+12})">')
             svg_parts.append('<path d="M0 -5.5 L0 -2 M-1.5 -3.5 L0 -2 L1.5 -3.5" fill="none" stroke="#8e44ad" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>')
@@ -1328,7 +1342,6 @@ def build_svg_block(charts_to_render):
                 svg_parts.append(f'<text x="{px}" y="{py+3.5}" font-size="9.5" font-weight="700" fill="#ffffff" text-anchor="middle">{rating_label}</text>')
                 last_x = px
 
-            # Embedded UV/Pollen Icon
             svg_parts.append(f'<rect x="{icon_x}" y="{y0+3}" width="18" height="18" rx="3" fill="#1f1f1f" stroke="currentColor" stroke-width="0.75" opacity="0.85"/>')
             svg_parts.append(f'<g transform="translate({icon_x+9}, {y0+12})">')
             svg_parts.append('<circle cx="0" cy="-2" r="2.2" fill="#f39c12"/>')
@@ -1434,6 +1447,7 @@ if st.session_state.active_expander == "loc":
                 st.session_state.lat = 52.5785
                 st.session_state.lon = -0.1285
                 st.session_state.city = "Peterborough"
+                st.session_state.swap_locs = False
                 loc2_cache = st.session_state.loc2
                 loc2_en_cache = st.session_state.loc2_enabled
                 g_order_cache = ",".join(st.session_state.graph_order)
@@ -1475,10 +1489,17 @@ if st.session_state.active_expander == "loc":
                 st.query_params["loc2_en"] = "1" if toggle_state else "0"
                 st.rerun()
 
+            swap_state = st.checkbox(T["swap_label"], value=st.session_state.swap_locs, key="cb_swap_toggle")
+            if swap_state != st.session_state.swap_locs:
+                st.session_state.swap_locs = swap_state
+                st.query_params["swap_locs"] = "1" if swap_state else "0"
+                st.rerun()
+
             if st.button(f"{T['clear_btn']} ({st.session_state.loc2['name']})", use_container_width=True, key="clear_loc2_btn"):
                 st.session_state.loc2 = None
                 st.session_state.loc2_enabled = True
-                for p in ["loc2_lat", "loc2_lon", "loc2_name", "loc2_en"]:
+                st.session_state.swap_locs = False
+                for p in ["loc2_lat", "loc2_lon", "loc2_name", "loc2_en", "swap_locs"]:
                     if p in st.query_params:
                         del st.query_params[p]
                 components.html(
