@@ -935,10 +935,11 @@ def build_svg_block(charts_to_render):
             svg_parts.append(f'<g transform="translate({dx-11}, {dy})">{arrow_svg}</g>')
             svg_parts.append(f'<text x="{dx+4}" y="{dy+3.5}" font-size="9.5" font-weight="700" fill="#ef4444" text-anchor="middle">{abs_diff_str}</text>')
 
+            # Embedded Temp Icon
             svg_parts.append(f'<rect x="{icon_x}" y="{y0+3}" width="18" height="18" rx="3" fill="#1f1f1f" stroke="currentColor" stroke-width="0.75" opacity="0.85"/>')
             svg_parts.append(f'<g transform="translate({icon_x+9}, {y0+12})">')
-            svg_parts.append('<path d="M0 -6.5 v6 a2.2 2.2 0 1 1 -1.8 0 v-6 a1.8 1.8 0 1 1 3.6 0 z" fill="#ef4444"/>')
-            svg_parts.append('<circle cx="0" cy="4.2" r="1.4" fill="#ef4444"/>')
+            svg_parts.append('<path d="M0 -6 v5.5 a2 2 0 1 1 -1.5 0 v-5.5 a1.5 1.5 0 1 1 3 0 z" fill="#ef4444"/>')
+            svg_parts.append('<circle cx="0" cy="4" r="1.2" fill="#ef4444"/>')
             svg_parts.append('</g>')
             svg_parts.append(f'<text x="{icon_x + 22}" y="{y0 + 15.5}" font-size="12" font-weight="700" fill="currentColor">°{st.session_state.unit_temp}</text>')
 
@@ -1007,13 +1008,12 @@ def build_svg_block(charts_to_render):
             total_24h = sum(mms[:24])
             tot_pill_x = W - PAD_R - 22 if total_24h >= 0.05 else -999
 
-            # If High Humidity pill clashes with Rain Probability pill, peak mm pill, or top-right 24h Total pill
             if abs(hhx - px_prob) < 42 and abs(hhy - py_prob) < 18:
                 hhx = min(W - PAD_R - 22, hhx + 46) if hhx + 46 <= W - PAD_R - 22 else max(PAD_L + 22, hhx - 46)
             if max_mm > 0.0 and abs(hhx - px_mm) < 44 and abs(hhy - (py_mm + 4)) < 18:
                 hhx = max(PAD_L + 22, hhx - 46)
-            if tot_pill_x > 0 and abs(hhx - tot_pill_x) < 46 and abs(hhy - (y0 + 9.5)) < 18:
-                hhx = max(PAD_L + 22, hhx - 48)
+            if tot_pill_x > 0 and abs(hhx - tot_pill_x) < 48 and abs(hhy - (y0 + 9.5)) < 20:
+                hhx = max(PAD_L + 22, hhx - 52)
 
             if abs(lhx - px_prob) < 42 and abs(lhy - py_prob) < 18:
                 lhx = min(W - PAD_R - 22, lhx + 46) if lhx + 46 <= W - PAD_R - 22 else max(PAD_L + 22, lhx - 46)
@@ -1024,10 +1024,11 @@ def build_svg_block(charts_to_render):
             svg_parts.append(f'<rect x="{lhx-19}" y="{lhy-6.5}" width="38" height="13" fill="#1f1f1f" stroke="#16a085" stroke-width="0.85" rx="2.5"/>')
             svg_parts.append(f'<text x="{lhx}" y="{lhy+3.5}" font-size="9.5" font-weight="700" fill="#ffffff" text-anchor="middle">{min_h_int}</text>')
 
+            # Embedded Rain/Humidity Icon
             svg_parts.append(f'<rect x="{icon_x}" y="{y0+3}" width="18" height="18" rx="3" fill="#1f1f1f" stroke="currentColor" stroke-width="0.75" opacity="0.85"/>')
             svg_parts.append(f'<g transform="translate({icon_x+9}, {y0+12})">')
-            svg_parts.append('<path d="M-6 1.2 C-6 -4.2, 6 -4.2, 6 1.2 C 3 0, -3 0, -6 1.2 Z" fill="#2980b9"/>')
-            svg_parts.append('<path d="M0 -1.5 v3.8 a1.5 1.5 0 0 1 -1.5 1.5" fill="none" stroke="#2980b9" stroke-width="1.2" stroke-linecap="round"/>')
+            svg_parts.append('<path d="M-5 1 C-5 -3.5, 5 -3.5, 5 1 C 2.5 0, -2.5 0, -5 1 Z" fill="#2980b9"/>')
+            svg_parts.append('<path d="M0 -1 v3.5 a1.2 1.2 0 0 1 -1.2 1.2" fill="none" stroke="#2980b9" stroke-width="1.1" stroke-linecap="round"/>')
             svg_parts.append('</g>')
             svg_parts.append(f'<text x="{icon_x + 22}" y="{y0 + 15.5}" font-size="12" font-weight="700" fill="currentColor">%</text>')
 
@@ -1116,10 +1117,11 @@ def build_svg_block(charts_to_render):
                     f"</g>"
                 )
 
+            # Embedded Wind Icon
             svg_parts.append(f'<rect x="{icon_x}" y="{y0+3}" width="18" height="18" rx="3" fill="#1f1f1f" stroke="currentColor" stroke-width="0.75" opacity="0.85"/>')
             svg_parts.append(f'<g transform="translate({icon_x+9}, {y0+12})">')
-            svg_parts.append('<path d="M-6 -2.5 c3.5 0 6 -2.2 6 -4.5 a2 2 0 0 0 -4 -2 c-2.5 0 -4.5 2.5 -4.5 5.5 h8.5" fill="none" stroke="#64748b" stroke-width="1.3" stroke-linecap="round"/>')
-            svg_parts.append('<path d="M-7 3.5 c4.5 0 7.5 -2.2 7.5 -4.5 a1.8 1.8 0 0 0 -3.5 -1 c-2 0 -4 2 -4 4.5 h11" fill="none" stroke="#64748b" stroke-width="1.3" stroke-linecap="round"/>')
+            svg_parts.append('<path d="M-5 -2 c3 0 5 -1.8 5 -3.8 a1.5 1.5 0 0 0 -3 -1.5 c-2 0 -3.5 2 -3.5 4.5 h6.5" fill="none" stroke="#64748b" stroke-width="1.2" stroke-linecap="round"/>')
+            svg_parts.append('<path d="M-6 3 c4 0 6 -1.8 6 -3.8 a1.5 1.5 0 0 0 -3 -1.2 c-1.5 0 -3 1.5 -3 3.5 h9" fill="none" stroke="#64748b" stroke-width="1.2" stroke-linecap="round"/>')
             svg_parts.append('</g>')
             svg_parts.append(f'<text x="{icon_x + 22}" y="{y0 + 15.5}" font-size="12" font-weight="700" fill="currentColor">{st.session_state.unit_wind}</text>')
 
@@ -1203,10 +1205,11 @@ def build_svg_block(charts_to_render):
                 svg_parts.append(f'<rect x="{badge_x-9}" y="{y_danger-11:.1f}" width="18" height="11" fill="#d1d5db" stroke="#ef4444" stroke-width="0.9" rx="2"/>')
                 svg_parts.append(f'<text x="{badge_x}" y="{y_danger-3:.1f}" font-size="8.5" font-weight="600" fill="#1f1f1f" text-anchor="middle">{d_label}</text>')
 
+            # Embedded Visibility Icon
             svg_parts.append(f'<rect x="{icon_x}" y="{y0+3}" width="18" height="18" rx="3" fill="#1f1f1f" stroke="currentColor" stroke-width="0.75" opacity="0.85"/>')
             svg_parts.append(f'<g transform="translate({icon_x+9}, {y0+12})">')
-            svg_parts.append('<path d="M-6.5 0 C-3.5 -4.2, 3.5 -4.2, 6.5 0 C 3.5 4.2, -3.5 4.2, -6.5 0 Z" fill="none" stroke="#16a085" stroke-width="1.3"/>')
-            svg_parts.append('<circle cx="0" cy="0" r="2" fill="#16a085"/>')
+            svg_parts.append('<path d="M-5.5 0 C-3 -3.5, 3 -3.5, 5.5 0 C 3 3.5, -3 3.5, -5.5 0 Z" fill="none" stroke="#16a085" stroke-width="1.2"/>')
+            svg_parts.append('<circle cx="0" cy="0" r="1.8" fill="#16a085"/>')
             svg_parts.append('</g>')
             svg_parts.append(f'<text x="{icon_x + 22}" y="{y0 + 15.5}" font-size="12" font-weight="700" fill="currentColor">{unit_label}</text>')
 
@@ -1257,12 +1260,13 @@ def build_svg_block(charts_to_render):
                     svg_parts.append(f'<rect x="{tx-18}" y="{ty+5}" width="36" height="13" fill="#1f1f1f" stroke="#8e44ad" stroke-width="0.85" rx="2.5"/>')
                     svg_parts.append(f'<text x="{tx}" y="{ty+14.5}" font-size="9" font-weight="700" fill="#ffffff" text-anchor="middle">{trend_txt}</text>')
 
+            # Embedded Pressure Icon
             svg_parts.append(f'<rect x="{icon_x}" y="{y0+3}" width="18" height="18" rx="3" fill="#1f1f1f" stroke="currentColor" stroke-width="0.75" opacity="0.85"/>')
             svg_parts.append(f'<g transform="translate({icon_x+9}, {y0+12})">')
-            svg_parts.append('<path d="M0 -6.5 L0 -2.5 M-2 -4.5 L0 -2.5 L2 -4.5" fill="none" stroke="#8e44ad" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>')
-            svg_parts.append('<path d="M-6 -1.2 C-3 -2.2, 3 -2.2, 6 -1.2" fill="none" stroke="#8e44ad" stroke-width="1.3" stroke-linecap="round"/>')
-            svg_parts.append('<path d="M-6 1.2 C-3 2.2, 3 2.2, 6 1.2" fill="none" stroke="#8e44ad" stroke-width="1.3" stroke-linecap="round"/>')
-            svg_parts.append('<path d="M0 6.5 L0 2.5 M-2 4.5 L0 2.5 L2 4.5" fill="none" stroke="#8e44ad" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>')
+            svg_parts.append('<path d="M0 -5.5 L0 -2 M-1.5 -3.5 L0 -2 L1.5 -3.5" fill="none" stroke="#8e44ad" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>')
+            svg_parts.append('<path d="M-5 -1 C-2.5 -2, 2.5 -2, 5 -1" fill="none" stroke="#8e44ad" stroke-width="1.2" stroke-linecap="round"/>')
+            svg_parts.append('<path d="M-5 1 C-2.5 2, 2.5 2, 5 1" fill="none" stroke="#8e44ad" stroke-width="1.2" stroke-linecap="round"/>')
+            svg_parts.append('<path d="M0 5.5 L0 2 M-1.5 3.5 L0 2 L1.5 3.5" fill="none" stroke="#8e44ad" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>')
             svg_parts.append('</g>')
             svg_parts.append(f'<text x="{icon_x + 22}" y="{y0 + 15.5}" font-size="12" font-weight="700" fill="currentColor">hPa</text>')
 
@@ -1324,14 +1328,15 @@ def build_svg_block(charts_to_render):
                 svg_parts.append(f'<text x="{px}" y="{py+3.5}" font-size="9.5" font-weight="700" fill="#ffffff" text-anchor="middle">{rating_label}</text>')
                 last_x = px
 
+            # Embedded UV/Pollen Icon
             svg_parts.append(f'<rect x="{icon_x}" y="{y0+3}" width="18" height="18" rx="3" fill="#1f1f1f" stroke="currentColor" stroke-width="0.75" opacity="0.85"/>')
             svg_parts.append(f'<g transform="translate({icon_x+9}, {y0+12})">')
-            svg_parts.append('<circle cx="0" cy="-2.2" r="2.5" fill="#f39c12"/>')
-            svg_parts.append('<circle cx="-1" cy="-3.2" r="0.7" fill="#27ae60"/>')
-            svg_parts.append('<circle cx="1" cy="-1.2" r="0.7" fill="#27ae60"/>')
-            svg_parts.append('<polygon points="0,-6.8 0.8,-5.2 -0.8,-5.2" fill="#f39c12"/>')
-            svg_parts.append('<polygon points="4.5,-2.2 3,-1.4 3,-3" fill="#f39c12"/>')
-            svg_parts.append('<polygon points="-4.5,-2.2 -3,-1.4 -3,-3" fill="#f39c12"/>')
+            svg_parts.append('<circle cx="0" cy="-2" r="2.2" fill="#f39c12"/>')
+            svg_parts.append('<circle cx="-0.8" cy="-2.8" r="0.6" fill="#27ae60"/>')
+            svg_parts.append('<circle cx="0.8" cy="-1.2" r="0.6" fill="#27ae60"/>')
+            svg_parts.append('<polygon points="0,-6 0.7,-4.5 -0.7,-4.5" fill="#f39c12"/>')
+            svg_parts.append('<polygon points="4,-2 2.6,-1.3 2.6,-2.7" fill="#f39c12"/>')
+            svg_parts.append('<polygon points="-4,-2 -2.6,-1.3 -2.6,-2.7" fill="#f39c12"/>')
             svg_parts.append('</g>')
             svg_parts.append(f'<text x="{icon_x + 22}" y="{y0 + 15.5}" font-size="12" font-weight="700" fill="currentColor">UV/Pol</text>')
 
