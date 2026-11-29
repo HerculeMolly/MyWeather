@@ -33,6 +33,8 @@ if "swap_locs" not in st.session_state:
     st.session_state.swap_locs = st.query_params.get("swap_locs", "0") == "1"
 if "preferred_source" not in st.session_state:
     st.session_state.preferred_source = "open_meteo"
+if "has_seen_splash" not in st.session_state:
+    st.session_state.has_seen_splash = False
 
 # Load Graph Order from Query Params if present
 if "g_order" in st.query_params:
@@ -108,12 +110,11 @@ else:
     city_name = base_city
     effective_loc2 = st.session_state.loc2
 
-# LocalStorage Sync Bridge (including Smart API source preference)
+# LocalStorage Sync Bridge
 loc2_js_lat = str(st.session_state.loc2["lat"]) if st.session_state.loc2 else ""
 loc2_js_lon = str(st.session_state.loc2["lon"]) if st.session_state.loc2 else ""
 loc2_js_name = st.session_state.loc2["name"].replace('"', '\\"') if st.session_state.loc2 else ""
 loc2_js_en = "1" if st.session_state.loc2_enabled else "0"
-swap_js_val = "1" if st.session_state.swap_locs else "0"
 has_loc2_url = "true" if ("loc2_lat" in st.query_params) else "false"
 has_loc1_url = "true" if ("lat" in st.query_params) else "false"
 g_order_str = ",".join(st.session_state.graph_order)
@@ -156,12 +157,6 @@ components.html(
         }} else if (localStorage.getItem('mw_g_order')) {{
             url.searchParams.set('g_order', localStorage.getItem('mw_g_order'));
             changed = true;
-        }}
-
-        // Sync API source preference
-        const storedPref = localStorage.getItem('mw_pref_source');
-        if (storedPref) {{
-            // Can push to hidden input or read in Python if needed
         }}
 
         if (changed) {{
@@ -280,7 +275,7 @@ TRANSLATIONS = {
 
 T = TRANSLATIONS.get(st.session_state.lang, TRANSLATIONS["en"])
 
-# 4. Shared WashDry CSS Architecture
+# 4. Shared WashDry CSS Architecture & Splash Screen Styles
 st.markdown(
     """
     <style>
@@ -296,6 +291,57 @@ st.markdown(
         margin: 0 auto;
     }
     
+    /* Splash Screen Styling */
+    .splash-container {
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        align-items: center;
+        height: 82vh;
+        width: 100%;
+        background-color: #161616;
+        color: #ffffff;
+        padding: 24px 16px;
+        box-sizing: border-box;
+        border-radius: 8px;
+        border: 1px solid rgba(128,128,128,0.3);
+        font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    .splash-half {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        width: 100%;
+        padding: 12px 20px;
+        background: rgba(255,255,255,0.03);
+        border-radius: 6px;
+    }
+    .splash-half.top { justify-content: flex-start; }
+    .splash-half.bottom { justify-content: flex-end; }
+    
+    .chat-bubble {
+        position: relative;
+        background: #2d2d2d;
+        border: 1px solid rgba(255,255,255,0.2);
+        padding: 10px 14px;
+        border-radius: 8px;
+        font-size: 0.88rem;
+        font-weight: 600;
+        max-width: 72%;
+        box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+        opacity: 0;
+        transform: scale(0.95);
+        animation: fadeInBubble 0.3s forwards;
+    }
+    
+    @keyframes fadeInBubble {
+        to { opacity: 1; transform: scale(1); }
+    }
+
+    .bubble-winter-1 { animation-delay: 0.0s; }
+    .bubble-summer { animation-delay: 1.0s; }
+    .bubble-winter-2 { animation-delay: 2.0s; }
+
     .st-key-top_nav_bar div[data-testid="stHorizontalBlock"] {
         display: flex !important;
         flex-direction: row !important;
@@ -557,7 +603,6 @@ def fetch_air_quality(latitude, longitude):
 
 
 def get_weather_smart_router(latitude, longitude):
-    # Determine priority based on session/preference
     pref = st.session_state.preferred_source
     sources = [("open_meteo", fetch_open_meteo), ("norway", fetch_met_norway)]
     if pref == "norway":
@@ -572,7 +617,6 @@ def get_weather_smart_router(latitude, longitude):
         except Exception:
             continue
 
-    # Secondary fast retry sweep if primary timed out
     for name, fn in sources:
         try:
             res = fn(latitude, longitude)
@@ -584,6 +628,48 @@ def get_weather_smart_router(latitude, longitude):
     return None, True
 
 
+# 6. Splash Screen Execution on First Load
+def get_encoded_logo(filename, label):
+    try:
+        with open(filename, "rb") as f:
+            encoded = base64.b64encode(f.read()).decode("utf-8")
+            return f'<img src="data:image/png;base64,{encoded}" style="width:50px; height:auto; flex-shrink:0;" title="{label}"/>'
+    except Exception:
+        return f'<div style="border: 1.5px dashed rgba(128,128,128,0.4); border-radius: 50%; width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; font-size: 0.5rem; opacity: 0.6; flex-shrink:0;" title="{label}">{label}</div>'
+
+if not st.session_state.has_seen_splash:
+    logo_summer_splash = get_encoded_logo("logo_summer.png", "Summer")
+    logo_winter_splash = get_encoded_logo("logo_winter.png", "Winter")
+    
+    splash_placeholder = st.empty()
+    splash_placeholder.markdown(
+        f"""
+        <div class="splash-container">
+            <div class="splash-half top">
+                {logo_summer_splash}
+                <div class="chat-bubble bubble-summer">Fetching weather information now</div>
+            </div>
+            <div style="font-size:0.75rem; opacity:0.5; font-weight:600; letter-spacing:1px;">MYWEATHER BOOT SEQUENCE</div>
+            <div class="splash-half bottom">
+                <div style="display:flex; flex-direction:column; align-items:flex-end; gap:6px; width:100%;">
+                    <div class="chat-bubble bubble-winter-1">Hello</div>
+                    <div class="chat-bubble bubble-winter-2">Well hurry up, I’m freezing</div>
+                </div>
+                {logo_winter_splash}
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    
+    # Pre-fetch data during the splash screen sequence
+    data, is_stale = get_weather_smart_router(lat, lon)
+    time.sleep(2.6) # Allow full banter dialogue to complete before clearing
+    st.session_state.has_seen_splash = True
+    splash_placeholder.empty()
+    st.rerun()
+
+# Normal Data Fetch for subsequent renders
 data, is_stale = get_weather_smart_router(lat, lon)
 aq_data = fetch_air_quality(lat, lon)
 
@@ -722,8 +808,6 @@ if effective_loc2 and st.session_state.loc2_enabled:
             "uv": get_slice2("uv_index", 0.0),
         }
 
-temp_raw_celsius = list(slice_data["temp"])
-
 if st.session_state.unit_temp == "F":
     slice_data["temp"] = [round(c * 9 / 5 + 32, 1) for c in slice_data["temp"]]
     slice_data["feels"] = [round(c * 9 / 5 + 32, 1) for c in slice_data["feels"]]
@@ -739,7 +823,7 @@ if st.session_state.unit_wind == "mph":
     if slice_data_2:
         slice_data_2["vis"] = [round(v * 0.621371, 2) for v in slice_data_2["vis"]]
 
-# 6. Header Row
+# 7. Header Row
 badge_cls = "stale-badge" if is_stale else ""
 loc2_pill_name = effective_loc2["name"] if effective_loc2 else ""
 loc2_pill = (
@@ -747,14 +831,6 @@ loc2_pill = (
     if (effective_loc2 and st.session_state.loc2_enabled)
     else ""
 )
-
-def get_encoded_logo(filename, label):
-    try:
-        with open(filename, "rb") as f:
-            encoded = base64.b64encode(f.read()).decode("utf-8")
-            return f'<img src="data:image/png;base64,{encoded}" style="width:34px; height:auto; flex-shrink:0;" title="{label}"/>'
-    except Exception:
-        return f'<div style="border: 1.5px dashed rgba(128,128,128,0.4); border-radius: 50%; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; font-size: 0.48rem; opacity: 0.6; flex-shrink:0;" title="{label}">{label}</div>'
 
 logo_summer_html = get_encoded_logo("logo_summer.png", "Summer")
 logo_winter_html = get_encoded_logo("logo_winter.png", "Winter")
@@ -782,7 +858,7 @@ st.markdown(
 )
 
 
-# 7. Synchronized SVG Chart Builder
+# 8. Synchronized SVG Chart Builder
 def build_svg_block(charts_to_render):
     W = 360  
     PAD_L = 6
@@ -893,7 +969,6 @@ def build_svg_block(charts_to_render):
         if row_idx > 0:
             svg_parts.append(f'<line x1="0" y1="{y0}" x2="{W}" y2="{y0}" stroke="rgba(128,128,128,0.55)" stroke-width="1"/>')
 
-        # Background Midnight Line
         svg_parts.append(f'<line x1="{midnight_x:.1f}" y1="{y0}" x2="{midnight_x:.1f}" y2="{y1}" stroke="currentColor" stroke-width="1" opacity="0.25"/>')
 
         if metric == "temp":
@@ -1471,6 +1546,7 @@ if st.session_state.active_expander == "loc":
                 st.session_state.lon = -0.1285
                 st.session_state.city = "Peterborough"
                 st.session_state.swap_locs = False
+                st.session_state.has_seen_splash = False
                 loc2_cache = st.session_state.loc2
                 loc2_en_cache = st.session_state.loc2_enabled
                 g_order_cache = ",".join(st.session_state.graph_order)
