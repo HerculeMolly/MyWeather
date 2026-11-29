@@ -712,7 +712,7 @@ def get_weather_smart_router(latitude, longitude, preferred="open_meteo"):
     return None, True, preferred
 
 
-# 6. Instant Zero-Flicker Splash Screen (Raw Component Paint)
+# 6. Guaranteed Minimum-Duration Splash Sequence
 def get_encoded_logo(filename, label, size_px=50):
     try:
         with open(filename, "rb") as f:
@@ -722,71 +722,13 @@ def get_encoded_logo(filename, label, size_px=50):
         return f'<div style="border: 1.5px dashed rgba(128,128,128,0.4); border-radius: 50%; width: {size_px}px; height: {size_px}px; display: flex; align-items: center; justify-content: center; font-size: 0.5rem; opacity: 0.6; flex-shrink:0;" title="{label}">{label}</div>'
 
 
-def render_html_splash(summer_logo_html, winter_logo_html, w_line1, s_line, w_line2=None, status_footer="LIVE API ROUTER"):
+def render_splash_frame(placeholder, summer_logo, winter_logo, w_line1, s_line, w_line2=None, status_footer="LIVE API ROUTER"):
     w_bubble_2 = f'<div class="chat-bubble winter-tint">{w_line2}</div>' if w_line2 else ""
-    return f"""
-    <!DOCTYPE html>
-    <html>
-    <head>
-    <style>
-    body {{
-        background-color: #161616;
-        color: #ffffff;
-        margin: 0;
-        padding: 0;
-        font-family: -apple-system, BlinkMacSystemFont, sans-serif;
-    }}
-    .splash-container {{
-        display: flex;
-        flex-direction: column;
-        justify-content: space-between;
-        align-items: center;
-        height: 94vh;
-        width: 100%;
-        background-color: #161616;
-        color: #ffffff;
-        padding: 16px 12px;
-        box-sizing: border-box;
-        border-radius: 8px;
-        border: 1px solid rgba(128,128,128,0.3);
-    }}
-    .splash-half {{
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        width: 100%;
-        padding: 12px 16px;
-        background: rgba(255,255,255,0.03);
-        border-radius: 6px;
-    }}
-    .splash-half.top {{ justify-content: flex-start; }}
-    .splash-half.bottom {{ justify-content: flex-end; }}
-    
-    .chat-bubble {{
-        position: relative;
-        background: #2d2d2d;
-        border: 1px solid rgba(255,255,255,0.2);
-        padding: 9px 13px;
-        border-radius: 8px;
-        font-size: 0.86rem;
-        font-weight: 600;
-        max-width: 76%;
-        box-shadow: 0 4px 12px rgba(0,0,0,0.4);
-        animation: popIn 0.22s ease-out forwards;
-    }}
-    .chat-bubble.summer-tint {{ border-color: rgba(243, 156, 18, 0.45); }}
-    .chat-bubble.winter-tint {{ border-color: rgba(59, 130, 246, 0.45); }}
-    
-    @keyframes popIn {{
-        from {{ opacity: 0; transform: translateY(4px) scale(0.97); }}
-        to {{ opacity: 1; transform: translateY(0) scale(1); }}
-    }}
-    </style>
-    </head>
-    <body>
+    placeholder.markdown(
+        f"""
         <div class="splash-container">
             <div class="splash-half top">
-                {summer_logo_html}
+                {summer_logo}
                 <div class="chat-bubble summer-tint">{s_line}</div>
             </div>
             <div style="font-size:0.72rem; opacity:0.55; font-weight:700; letter-spacing:1.2px;">{status_footer}</div>
@@ -795,18 +737,19 @@ def render_html_splash(summer_logo_html, winter_logo_html, w_line1, s_line, w_li
                     <div class="chat-bubble winter-tint">{w_line1}</div>
                     {w_bubble_2}
                 </div>
-                {winter_logo_html}
+                {winter_logo}
             </div>
         </div>
-    </body>
-    </html>
-    """
+        """,
+        unsafe_allow_html=True,
+    )
 
 
 if not st.session_state.has_seen_splash:
     logo_summer_splash = get_encoded_logo("logo_summer.png", "Summer", 50)
     logo_winter_splash = get_encoded_logo("logo_winter.png", "Winter", 50)
-    
+    splash_placeholder = st.empty()
+
     pref_src = st.session_state.preferred_source
     primary_label = "Open-Meteo" if pref_src == "open_meteo" else "MET Norway"
     backup_label = "MET Norway" if pref_src == "open_meteo" else "Open-Meteo"
@@ -818,50 +761,47 @@ if not st.session_state.has_seen_splash:
     ])
     opening_summer = f"Reaching out to {primary_label} for {city_name}..."
 
-    # Paint raw HTML splash instantly via component (0ms wait)
-    splash_comp = components.html(
-        render_html_splash(
-            logo_summer_splash,
-            logo_winter_splash,
-            w_line1=opening_winter,
-            s_line=opening_summer,
-            status_footer=f"CONNECTING • {primary_label.upper()}",
-        ),
-        height=480,
+    # Paint initial splash frame
+    render_splash_frame(
+        splash_placeholder,
+        logo_summer_splash,
+        logo_winter_splash,
+        w_line1=opening_winter,
+        s_line=opening_summer,
+        status_footer=f"CONNECTING • {primary_label.upper()}",
     )
 
-    # Fire weather & air-quality fetch concurrently
+    # Fire weather & air-quality fetch concurrently in background thread
     with ThreadPoolExecutor(max_workers=2) as executor:
         weather_future = executor.submit(get_weather_smart_router, lat, lon, pref_src)
         aq_future = executor.submit(fetch_air_quality, lat, lon)
 
         start_ts = time.time()
+        min_duration = 2.85  # Enforce deliberate unhurried splash duration
         pivoted_ui = False
 
-        while not weather_future.done():
+        while not weather_future.done() or (time.time() - start_ts < min_duration):
             elapsed = time.time() - start_ts
-            if elapsed >= 1.15 and not pivoted_ui:
+            if elapsed >= 1.25 and not weather_future.done() and not pivoted_ui:
                 pivoted_ui = True
-                splash_comp.html(
-                    render_html_splash(
-                        logo_summer_splash,
-                        logo_winter_splash,
-                        w_line1=f"{primary_label} is ghosting us again...",
-                        s_line=f"Pivoting to {backup_label}, hang on...",
-                        w_line2="Well hurry up, my whiskers are frosted!",
-                        status_footer=f"FAST-FAIL PIVOT • {backup_label.upper()}",
-                    )
+                render_splash_frame(
+                    splash_placeholder,
+                    logo_summer_splash,
+                    logo_winter_splash,
+                    w_line1=f"{primary_label} is taking its time...",
+                    s_line=f"Pivoting to {backup_label}, hold tight...",
+                    w_line2="Well hurry up, my whiskers are frosted!",
+                    status_footer=f"FAST-FAIL PIVOT • {backup_label.upper()}",
                 )
-            elif elapsed >= 0.45 and not pivoted_ui:
-                splash_comp.html(
-                    render_html_splash(
-                        logo_summer_splash,
-                        logo_winter_splash,
-                        w_line1=opening_winter,
-                        s_line=opening_summer,
-                        w_line2="Well hurry up, I’m freezing!",
-                        status_footer=f"FETCHING • {primary_label.upper()}",
-                    )
+            elif elapsed >= 0.50 and not pivoted_ui and not weather_future.done():
+                render_splash_frame(
+                    splash_placeholder,
+                    logo_summer_splash,
+                    logo_winter_splash,
+                    w_line1=opening_winter,
+                    s_line=opening_summer,
+                    w_line2="Well hurry up, I’m freezing!",
+                    status_footer=f"FETCHING • {primary_label.upper()}",
                 )
             time.sleep(0.12)
 
@@ -871,10 +811,6 @@ if not st.session_state.has_seen_splash:
             aq_data = aq_future.result(timeout=0.35)
         except Exception:
             aq_data = None
-
-    total_elapsed = time.time() - start_ts
-    if total_elapsed < 0.30:
-        time.sleep(0.30 - total_elapsed)
 
     st.session_state.has_seen_splash = True
     st.rerun()
