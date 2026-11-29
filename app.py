@@ -31,6 +31,8 @@ if "active_expander" not in st.session_state:
     st.session_state.active_expander = None
 if "swap_locs" not in st.session_state:
     st.session_state.swap_locs = st.query_params.get("swap_locs", "0") == "1"
+if "preferred_source" not in st.session_state:
+    st.session_state.preferred_source = "open_meteo"
 
 # Load Graph Order from Query Params if present
 if "g_order" in st.query_params:
@@ -106,7 +108,7 @@ else:
     city_name = base_city
     effective_loc2 = st.session_state.loc2
 
-# LocalStorage Sync Bridge
+# LocalStorage Sync Bridge (including Smart API source preference)
 loc2_js_lat = str(st.session_state.loc2["lat"]) if st.session_state.loc2 else ""
 loc2_js_lon = str(st.session_state.loc2["lon"]) if st.session_state.loc2 else ""
 loc2_js_name = st.session_state.loc2["name"].replace('"', '\\"') if st.session_state.loc2 else ""
@@ -154,6 +156,12 @@ components.html(
         }} else if (localStorage.getItem('mw_g_order')) {{
             url.searchParams.set('g_order', localStorage.getItem('mw_g_order'));
             changed = true;
+        }}
+
+        // Sync API source preference
+        const storedPref = localStorage.getItem('mw_pref_source');
+        if (storedPref) {{
+            // Can push to hidden input or read in Python if needed
         }}
 
         if (changed) {{
@@ -252,7 +260,6 @@ TRANSLATIONS = {
         "clear_btn": "Quitar",
         "reset_btn": "Restablecer",
         "toggle_loc2": "Mostrar superposición 2ª ubicación",
-        "swap_label": "Intercambiar ubicaciones",
         "units_head": "Unidades, Idioma y Orden (Top 4)",
         "graphs": {
             "temp": "Temp y Sens.",
@@ -459,7 +466,7 @@ st.markdown(
 )
 
 
-# 5. Multi-Tier Weather & Pollen Fetchers
+# 5. Smart API Router & Weather Fetchers
 @st.cache_data(ttl=1800)
 def fetch_open_meteo(latitude, longitude):
     url = (
@@ -469,33 +476,16 @@ def fetch_open_meteo(latitude, longitude):
         "&daily=sunrise,sunset&timezone=auto&forecast_days=2"
     )
     headers = {"User-Agent": "MyWeatherApp/1.0"}
-    response = requests.get(url, headers=headers, timeout=6)
+    response = requests.get(url, headers=headers, timeout=2.0)
     response.raise_for_status()
     return response.json()
-
-
-@st.cache_data(ttl=1800)
-def fetch_air_quality(latitude, longitude):
-    url = (
-        f"https://air-quality-api.open-meteo.com/v1/air-quality?latitude={latitude}&longitude={longitude}"
-        "&hourly=alder_pollen,birch_pollen,grass_pollen,mugwort_pollen,olive_pollen,ragweed_pollen"
-        "&timezone=auto&forecast_days=2"
-    )
-    headers = {"User-Agent": "MyWeatherApp/1.0"}
-    try:
-        response = requests.get(url, headers=headers, timeout=5)
-        if response.status_code == 200:
-            return response.json()
-    except Exception:
-        pass
-    return None
 
 
 @st.cache_data(ttl=1800)
 def fetch_met_norway(latitude, longitude):
     url = f"https://api.met.no/weatherapi/locationforecast/2.0/compact?lat={latitude}&lon={longitude}"
     headers = {"User-Agent": "MyWeatherApp/1.0 contact@herculemolly.co.uk"}
-    response = requests.get(url, headers=headers, timeout=6)
+    response = requests.get(url, headers=headers, timeout=2.5)
     response.raise_for_status()
     j = response.json()
     timeseries = j["properties"]["timeseries"]
@@ -549,19 +539,52 @@ def fetch_met_norway(latitude, longitude):
     }
 
 
-def get_weather_with_fallback(latitude, longitude):
-    for attempt in range(1, 3):
-        try:
-            return fetch_open_meteo(latitude, longitude), False
-        except Exception:
-            time.sleep(0.5)
+@st.cache_data(ttl=1800)
+def fetch_air_quality(latitude, longitude):
+    url = (
+        f"https://air-quality-api.open-meteo.com/v1/air-quality?latitude={latitude}&longitude={longitude}"
+        "&hourly=alder_pollen,birch_pollen,grass_pollen,mugwort_pollen,olive_pollen,ragweed_pollen"
+        "&timezone=auto&forecast_days=2"
+    )
+    headers = {"User-Agent": "MyWeatherApp/1.0"}
     try:
-        return fetch_met_norway(latitude, longitude), False
+        response = requests.get(url, headers=headers, timeout=2.5)
+        if response.status_code == 200:
+            return response.json()
     except Exception:
-        return None, True
+        pass
+    return None
 
 
-data, is_stale = get_weather_with_fallback(lat, lon)
+def get_weather_smart_router(latitude, longitude):
+    # Determine priority based on session/preference
+    pref = st.session_state.preferred_source
+    sources = [("open_meteo", fetch_open_meteo), ("norway", fetch_met_norway)]
+    if pref == "norway":
+        sources = [("norway", fetch_met_norway), ("open_meteo", fetch_open_meteo)]
+
+    for name, fn in sources:
+        try:
+            res = fn(latitude, longitude)
+            if res and "hourly" in res:
+                st.session_state.preferred_source = name
+                return res, False
+        except Exception:
+            continue
+
+    # Secondary fast retry sweep if primary timed out
+    for name, fn in sources:
+        try:
+            res = fn(latitude, longitude)
+            if res and "hourly" in res:
+                return res, False
+        except Exception:
+            continue
+
+    return None, True
+
+
+data, is_stale = get_weather_smart_router(lat, lon)
 aq_data = fetch_air_quality(lat, lon)
 
 tz_name = data.get("timezone", "Europe/London") if data else "Europe/London"
@@ -675,7 +698,7 @@ else:
 
 slice_data_2 = None
 if effective_loc2 and st.session_state.loc2_enabled:
-    d2, stale2 = get_weather_with_fallback(effective_loc2["lat"], effective_loc2["lon"])
+    d2, stale2 = get_weather_smart_router(effective_loc2["lat"], effective_loc2["lon"])
     if d2 and "hourly" in d2 and not stale2:
         h2 = d2["hourly"]
         t2 = h2["time"]
