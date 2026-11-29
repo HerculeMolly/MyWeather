@@ -1,15 +1,33 @@
 import base64
 from datetime import datetime, timedelta
+import json
 import math
+import random
 import time
 from zoneinfo import ZoneInfo
 import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-# 1. Page Configuration & Branding
+# 1. Page Configuration & Pre-Boot Dark Background (Masks White Flash)
 st.set_page_config(
     page_title="MyWeather — 24h Rolling Forecast", page_icon="🌤️", layout="centered"
+)
+
+st.markdown(
+    """
+    <style>
+    html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"] {
+        background-color: #161616 !important;
+        color: #ffffff !important;
+    }
+    header, .stAppHeader, #MainMenu, footer {
+        display: none !important;
+        visibility: hidden !important;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
 )
 
 # Handle instant cache-clear refresh trigger from header button
@@ -36,6 +54,18 @@ if "preferred_source" not in st.session_state:
 if "has_seen_splash" not in st.session_state:
     st.session_state.has_seen_splash = False
 
+# Load Saved Location Nicknames from Query Params if present
+if "saved_locs_json" in st.query_params:
+    try:
+        parsed = json.loads(st.query_params["saved_locs_json"])
+        if isinstance(parsed, dict):
+            st.session_state.saved_locs = parsed
+    except Exception:
+        if "saved_locs" not in st.session_state:
+            st.session_state.saved_locs = {}
+elif "saved_locs" not in st.session_state:
+    st.session_state.saved_locs = {}
+
 # Load Graph Order from Query Params if present
 if "g_order" in st.query_params:
     raw_order = st.query_params["g_order"].split(",")
@@ -53,7 +83,7 @@ if "loc2_lat" in st.query_params and "loc2_lon" in st.query_params:
         st.session_state.loc2 = {
             "lat": float(st.query_params["loc2_lat"]),
             "lon": float(st.query_params["loc2_lon"]),
-            "name": st.query_params.get("loc2_name", "2nd Location")
+            "name": st.query_params.get("loc2_name", "2nd Location"),
         }
         st.session_state.loc2_enabled = st.query_params.get("loc2_en", "1") == "1"
     except Exception:
@@ -74,7 +104,7 @@ if "lat" in st.query_params and "lon" in st.query_params:
 
 if "lat" not in st.session_state:
     try:
-        res = requests.get("https://ipapi.co/json/", timeout=3)
+        res = requests.get("https://ipapi.co/json/", timeout=2.5)
         if res.status_code == 200:
             data = res.json()
             if "latitude" in data and "longitude" in data:
@@ -110,7 +140,7 @@ else:
     city_name = base_city
     effective_loc2 = st.session_state.loc2
 
-# LocalStorage Sync Bridge
+# LocalStorage Sync Bridge (Locations, Nicknames, Graph Order)
 loc2_js_lat = str(st.session_state.loc2["lat"]) if st.session_state.loc2 else ""
 loc2_js_lon = str(st.session_state.loc2["lon"]) if st.session_state.loc2 else ""
 loc2_js_name = st.session_state.loc2["name"].replace('"', '\\"') if st.session_state.loc2 else ""
@@ -119,6 +149,8 @@ has_loc2_url = "true" if ("loc2_lat" in st.query_params) else "false"
 has_loc1_url = "true" if ("lat" in st.query_params) else "false"
 g_order_str = ",".join(st.session_state.graph_order)
 has_gorder_url = "true" if ("g_order" in st.query_params) else "false"
+saved_locs_str = json.dumps(st.session_state.saved_locs)
+has_saved_url = "true" if ("saved_locs_json" in st.query_params) else "false"
 
 components.html(
     f"""
@@ -159,6 +191,13 @@ components.html(
             changed = true;
         }}
 
+        if ({has_saved_url}) {{
+            localStorage.setItem('mw_saved_locs', {json.dumps(saved_locs_str)});
+        }} else if (localStorage.getItem('mw_saved_locs')) {{
+            url.searchParams.set('saved_locs_json', localStorage.getItem('mw_saved_locs'));
+            changed = true;
+        }}
+
         if (changed) {{
             p.location.replace(url.toString());
         }}
@@ -174,7 +213,9 @@ TRANSLATIONS = {
     "en": {
         "loc1_head": "Primary Location",
         "loc2_head": "2nd Location Overlay (Dotted Line)",
-        "loc_placeholder": "Global City, UK Postcode, or Lat,Lon",
+        "loc_placeholder": "City, UK Postcode, or Lat,Lon",
+        "nick_placeholder": "Optional Nickname (e.g. Home, Harry)",
+        "saved_head": "Saved Nicknames",
         "set_btn": "Set Location",
         "clear_btn": "Clear 2nd Location",
         "reset_btn": "Reset Default",
@@ -201,6 +242,8 @@ TRANSLATIONS = {
         "loc1_head": "Lieu Principal",
         "loc2_head": "2e Lieu Superposé",
         "loc_placeholder": "Ville, Code Postal ou Lat,Lon",
+        "nick_placeholder": "Surnom optionnel (ex. Maison, Harry)",
+        "saved_head": "Lieux Enregistrés",
         "set_btn": "Définir",
         "clear_btn": "Effacer 2e Lieu",
         "reset_btn": "Réinitialiser",
@@ -226,6 +269,8 @@ TRANSLATIONS = {
         "loc1_head": "Hauptstandort",
         "loc2_head": "2. Standort-Overlay",
         "loc_placeholder": "Weltstadt, PLZ oder Lat,Lon",
+        "nick_placeholder": "Spitzname optional (z.B. Zuhause, Harry)",
+        "saved_head": "Gespeicherte Orte",
         "set_btn": "Speichern",
         "clear_btn": "Löschen",
         "reset_btn": "Zurücksetzen",
@@ -251,10 +296,13 @@ TRANSLATIONS = {
         "loc1_head": "Ubicación Principal",
         "loc2_head": "2ª Ubicación",
         "loc_placeholder": "Ciudad Global, Código Postal o Lat,Lon",
+        "nick_placeholder": "Apodo opcional (ej. Casa, Harry)",
+        "saved_head": "Ubicaciones Guardadas",
         "set_btn": "Guardar",
         "clear_btn": "Quitar",
         "reset_btn": "Restablecer",
         "toggle_loc2": "Mostrar superposición 2ª ubicación",
+        "swap_label": "Intercambiar ubicaciones",
         "units_head": "Unidades, Idioma y Orden (Top 4)",
         "graphs": {
             "temp": "Temp y Sens.",
@@ -275,15 +323,10 @@ TRANSLATIONS = {
 
 T = TRANSLATIONS.get(st.session_state.lang, TRANSLATIONS["en"])
 
-# 4. Shared WashDry CSS Architecture & Splash Screen Styles
+# 4. Shared WashDry CSS Architecture & Scrollable Expanders
 st.markdown(
     """
     <style>
-    header {display: none !important;}
-    .stAppHeader {display: none !important;}
-    #MainMenu {visibility: hidden !important;}
-    footer {visibility: hidden;}
-    
     .block-container {
         padding-top: 0.2rem;
         padding-bottom: 0.1rem;
@@ -368,6 +411,7 @@ st.markdown(
         height: 32px !important;
     }
 
+    /* Scrollable Expander Containers */
     .st-key-loc_box, .st-key-units_box, .st-key-guide_box {
         background-color: #1e1e1e !important;
         color: #ffffff !important;
@@ -378,6 +422,8 @@ st.markdown(
         margin-bottom: 4px !important;
         box-shadow: 0 10px 25px rgba(0,0,0,0.5) !important;
         width: 100% !important;
+        max-height: 310px !important;
+        overflow-y: auto !important;
         box-sizing: border-box !important;
     }
     .st-key-loc_box *, .st-key-units_box *, .st-key-guide_box * {
@@ -387,6 +433,44 @@ st.markdown(
         background-color: #2d2d2d !important;
         color: #ffffff !important;
         border: 1px solid rgba(255,255,255,0.2) !important;
+    }
+
+    /* Compact Saved Nickname Rows */
+    div[class*="st-key-saved_row_"] div[data-testid="stHorizontalBlock"] {
+        display: flex !important;
+        flex-direction: row !important;
+        flex-wrap: nowrap !important;
+        align-items: center !important;
+        gap: 4px !important;
+        width: 100% !important;
+        margin-bottom: -10px !important;
+    }
+    div[class*="st-key-saved_row_"] div[data-testid="stColumn"]:nth-child(1) {
+        flex: 0 0 calc(50% - 4px) !important;
+        width: calc(50% - 4px) !important;
+        min-width: 0 !important;
+        max-width: calc(50% - 4px) !important;
+    }
+    div[class*="st-key-saved_row_"] div[data-testid="stColumn"]:nth-child(2),
+    div[class*="st-key-saved_row_"] div[data-testid="stColumn"]:nth-child(3) {
+        flex: 0 0 calc(17% - 2px) !important;
+        width: calc(17% - 2px) !important;
+        min-width: 0 !important;
+        max-width: calc(17% - 2px) !important;
+    }
+    div[class*="st-key-saved_row_"] div[data-testid="stColumn"]:nth-child(4) {
+        flex: 0 0 calc(16% - 2px) !important;
+        width: calc(16% - 2px) !important;
+        min-width: 0 !important;
+        max-width: calc(16% - 2px) !important;
+    }
+    div[class*="st-key-saved_row_"] button {
+        min-height: 24px !important;
+        height: 24px !important;
+        padding: 0px 2px !important;
+        font-size: 0.72rem !important;
+        line-height: 1 !important;
+        width: 100% !important;
     }
 
     .st-key-units_selects div[data-testid="stHorizontalBlock"] {
@@ -628,32 +712,67 @@ def get_weather_smart_router(latitude, longitude):
     return None, True
 
 
-# 6. Splash Screen Execution on First Load
-def get_encoded_logo(filename, label):
+# 6. Dynamic & Personalized Splash Screen Execution on First Load
+def get_encoded_logo(filename, label, size_px=50):
     try:
         with open(filename, "rb") as f:
             encoded = base64.b64encode(f.read()).decode("utf-8")
-            return f'<img src="data:image/png;base64,{encoded}" style="width:50px; height:auto; flex-shrink:0;" title="{label}"/>'
+            return f'<img src="data:image/png;base64,{encoded}" style="width:{size_px}px; height:auto; flex-shrink:0;" title="{label}"/>'
     except Exception:
-        return f'<div style="border: 1.5px dashed rgba(128,128,128,0.4); border-radius: 50%; width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; font-size: 0.5rem; opacity: 0.6; flex-shrink:0;" title="{label}">{label}</div>'
+        return f'<div style="border: 1.5px dashed rgba(128,128,128,0.4); border-radius: 50%; width: {size_px}px; height: {size_px}px; display: flex; align-items: center; justify-content: center; font-size: 0.5rem; opacity: 0.6; flex-shrink:0;" title="{label}">{label}</div>'
+
+
+def pick_splash_dialogue():
+    # Detect if user has a custom nickname active or saved
+    custom_nick = None
+    if st.session_state.saved_locs:
+        # Prefer active city if it matches a saved nickname
+        if city_name in st.session_state.saved_locs:
+            custom_nick = city_name
+        elif effective_loc2 and effective_loc2["name"] in st.session_state.saved_locs:
+            custom_nick = effective_loc2["name"]
+        else:
+            custom_nick = next(iter(st.session_state.saved_locs.keys()))
+
+    general_scripts = [
+        ("Hello", "Fetching weather information now", "Well hurry up, I’m freezing"),
+        ("Brrr... is it rain again?", "Checking the radar, hold your coat", "Make it quick, my whiskers are frosted"),
+        ("Morning sunshine", "Pulling the latest forecast for you", "Less chatting, more barometer readings"),
+        ("Still dark out there?", "Checking sunrise and UV levels now", "Wake me up when it hits twenty degrees"),
+        ("Any wind today?", "Measuring gusts and pressure drops", "Just tell me if I need my thermal hat"),
+    ]
+
+    if custom_nick:
+        personalized_scripts = [
+            (f"Checking {custom_nick}?", f"Fetching {custom_nick}'s weather right now", "Well hurry up, I’m freezing"),
+            ("Hello", f"Pulling the latest forecast for {custom_nick}", f"Tell {custom_nick} to put the kettle on"),
+            (f"Is it warmer at {custom_nick}?", "Comparing pressure and wind speeds now", "Make it snappy, my paws are numb"),
+        ]
+        pool = general_scripts + personalized_scripts
+    else:
+        pool = general_scripts
+
+    return random.choice(pool)
+
 
 if not st.session_state.has_seen_splash:
-    logo_summer_splash = get_encoded_logo("logo_summer.png", "Summer")
-    logo_winter_splash = get_encoded_logo("logo_winter.png", "Winter")
-    
+    logo_summer_splash = get_encoded_logo("logo_summer.png", "Summer", 50)
+    logo_winter_splash = get_encoded_logo("logo_winter.png", "Winter", 50)
+    w_line1, s_line, w_line2 = pick_splash_dialogue()
+
     splash_placeholder = st.empty()
     splash_placeholder.markdown(
         f"""
         <div class="splash-container">
             <div class="splash-half top">
                 {logo_summer_splash}
-                <div class="chat-bubble bubble-summer">Fetching weather information now</div>
+                <div class="chat-bubble bubble-summer">{s_line}</div>
             </div>
             <div style="font-size:0.75rem; opacity:0.5; font-weight:600; letter-spacing:1px;">MYWEATHER BOOT SEQUENCE</div>
             <div class="splash-half bottom">
                 <div style="display:flex; flex-direction:column; align-items:flex-end; gap:6px; width:100%;">
-                    <div class="chat-bubble bubble-winter-1">Hello</div>
-                    <div class="chat-bubble bubble-winter-2">Well hurry up, I’m freezing</div>
+                    <div class="chat-bubble bubble-winter-1">{w_line1}</div>
+                    <div class="chat-bubble bubble-winter-2">{w_line2}</div>
                 </div>
                 {logo_winter_splash}
             </div>
@@ -661,10 +780,10 @@ if not st.session_state.has_seen_splash:
         """,
         unsafe_allow_html=True,
     )
-    
+
     # Pre-fetch data during the splash screen sequence
     data, is_stale = get_weather_smart_router(lat, lon)
-    time.sleep(2.6) # Allow full banter dialogue to complete before clearing
+    time.sleep(2.6)
     st.session_state.has_seen_splash = True
     splash_placeholder.empty()
     st.rerun()
@@ -722,7 +841,7 @@ else:
         return sliced
 
     uv_raw = get_slice("uv_index", 0.0)
-    
+
     pollen_raw = [2.0] * 25
     if aq_data and "hourly" in aq_data:
         aq_h = aq_data["hourly"]
@@ -734,19 +853,26 @@ else:
                     aq_start = idx
                     break
             aq_end = min(aq_start + 25, len(aq_times))
-            
-            alder = aq_h.get("alder_pollen", [0]*len(aq_times))
-            birch = aq_h.get("birch_pollen", [0]*len(aq_times))
-            grass = aq_h.get("grass_pollen", [0]*len(aq_times))
-            mugwort = aq_h.get("mugwort_pollen", [0]*len(aq_times))
-            olive = aq_h.get("olive_pollen", [0]*len(aq_times))
-            ragweed = aq_h.get("ragweed_pollen", [0]*len(aq_times))
-            
+
+            alder = aq_h.get("alder_pollen", [0] * len(aq_times))
+            birch = aq_h.get("birch_pollen", [0] * len(aq_times))
+            grass = aq_h.get("grass_pollen", [0] * len(aq_times))
+            mugwort = aq_h.get("mugwort_pollen", [0] * len(aq_times))
+            olive = aq_h.get("olive_pollen", [0] * len(aq_times))
+            ragweed = aq_h.get("ragweed_pollen", [0] * len(aq_times))
+
             pollen_combined = []
             for i in range(aq_start, aq_end):
-                total = (alder[i] or 0) + (birch[i] or 0) + (grass[i] or 0) + (mugwort[i] or 0) + (olive[i] or 0) + (ragweed[i] or 0)
+                total = (
+                    (alder[i] or 0)
+                    + (birch[i] or 0)
+                    + (grass[i] or 0)
+                    + (mugwort[i] or 0)
+                    + (olive[i] or 0)
+                    + (ragweed[i] or 0)
+                )
                 pollen_combined.append(round(min(5.0, total / 20.0), 1))
-            
+
             while len(pollen_combined) < 25:
                 pollen_combined.append(pollen_combined[-1] if pollen_combined else 2.0)
             pollen_raw = pollen_combined
@@ -832,8 +958,8 @@ loc2_pill = (
     else ""
 )
 
-logo_summer_html = get_encoded_logo("logo_summer.png", "Summer")
-logo_winter_html = get_encoded_logo("logo_winter.png", "Winter")
+logo_summer_html = get_encoded_logo("logo_summer.png", "Summer", 34)
+logo_winter_html = get_encoded_logo("logo_winter.png", "Winter", 34)
 
 st.markdown(
     f"""
@@ -860,7 +986,7 @@ st.markdown(
 
 # 8. Synchronized SVG Chart Builder
 def build_svg_block(charts_to_render):
-    W = 360  
+    W = 360
     PAD_L = 6
     PAD_R = 6
     PLOT_W = W - PAD_L - PAD_R
@@ -876,7 +1002,7 @@ def build_svg_block(charts_to_render):
     ss_h = sunset_hours[0]
     night_rects = []
     day_rects = []
-    
+
     in_night = False
     n_start = 0
     in_day = False
@@ -885,14 +1011,14 @@ def build_svg_block(charts_to_render):
     for i in range(25):
         h_val = int(slice_data["times"][i].split("T")[1][:2])
         is_night = (h_val >= ss_h) or (h_val < sr_h)
-        
+
         if is_night and not in_night:
             in_night = True
             n_start = i
         elif not is_night and in_night:
             in_night = False
             night_rects.append((x_pos(n_start), x_pos(i)))
-            
+
         if not is_night and not in_day:
             in_day = True
             d_start = i
@@ -979,11 +1105,11 @@ def build_svg_block(charts_to_render):
             max_t = math.ceil(max(all_t) + 2)
 
             freeze_val_c = 0.0
-            freeze_val = freeze_val_c if st.session_state.unit_temp == "C" else (freeze_val_c * 9/5 + 32)
+            freeze_val = freeze_val_c if st.session_state.unit_temp == "C" else (freeze_val_c * 9 / 5 + 32)
             if min_t < freeze_val:
                 y_freeze = bot_pad - max(0.0, min(1.0, (freeze_val - min_t) / max(max_t - min_t, 0.1))) * (bot_pad - top_pad)
                 y_freeze = max(top_pad, min(bot_pad, y_freeze))
-                
+
                 freeze_grad_id = f"freezeGrad_{row_idx}"
                 svg_parts.append(
                     f'<defs>'
@@ -1095,7 +1221,7 @@ def build_svg_block(charts_to_render):
                 peak_idx = mms.index(max_mm)
                 px_mm, py_mm = pts_p[peak_idx]
                 px_mm = max(PAD_L + 22, min(W - PAD_R - 22, px_mm))
-                
+
                 pill_top = py_mm + 4
                 if pill_top + 15 > y1 - 2:
                     pill_top = py_mm - 19
@@ -1364,7 +1490,7 @@ def build_svg_block(charts_to_render):
                 if abs(diff_3h) >= 3.0:
                     arrow_sym = "↓" if diff_3h < 0 else "↑"
                     trend_txt = f"{arrow_sym} {abs(int(round(diff_3h)))}"
-                    
+
                     tx, ty = pts_p[3]
                     tx = max(PAD_L + 20, min(W - PAD_R - 20, tx))
                     if abs(tx - hpx) < 35 or abs(tx - lpx) < 35:
@@ -1391,7 +1517,7 @@ def build_svg_block(charts_to_render):
                 uv_masked.append(0.0 if is_night else uv_raw[i])
 
             pts_uv = make_points(uv_masked, 0, 12, top_pad, bot_pad)
-            
+
             uv_area = f"M {pts_uv[0][0]:.1f},{bot_pad} " + " ".join(f"L {x:.1f},{y:.1f}" for x, y in pts_uv) + f" L {pts_uv[-1][0]:.1f},{bot_pad} Z"
             svg_parts.append(f'<path d="{uv_area}" fill="rgba(243, 156, 18, 0.12)"/>')
 
@@ -1431,7 +1557,7 @@ def build_svg_block(charts_to_render):
             for p_idx in poll_pill_indices:
                 px, py = pts_pol[p_idx]
                 px = max(PAD_L + 22, min(W - PAD_R - 22, px))
-                
+
                 if abs(px - last_x) < 42:
                     px = min(W - PAD_R - 22, px + 22)
 
@@ -1459,9 +1585,6 @@ def build_svg_block(charts_to_render):
 # ==========================================
 # 4-BUTTON ICON ROW (KEYED FOR MOBILE LOCK)
 # ==========================================
-if "active_expander" not in st.session_state:
-    st.session_state.active_expander = None
-
 with st.container(key="top_nav_bar"):
     col_b1, col_b2, col_b3, col_b4 = st.columns(4)
 
@@ -1521,20 +1644,68 @@ def resolve_location_string(query_str):
 
 
 # ==========================================
-# IN-PLACE CONTENT SWAP: GRAPHS OR ACTIVE EXPANDER
+# IN-PLACE CONTENT SWAP: GRAPHS OR SCROLLABLE EXPANDER
 # ==========================================
 if st.session_state.active_expander == "loc":
     with st.container(key="loc_box"):
+        # Saved Nicknames Quick-Select Section
+        if st.session_state.saved_locs:
+            st.markdown(f"<div style='font-size:0.78rem; font-weight:700; margin-bottom:2px;'>{T['saved_head']}</div>", unsafe_allow_html=True)
+            for s_idx, (nick, coords) in enumerate(list(st.session_state.saved_locs.items())):
+                with st.container(key=f"saved_row_{s_idx}"):
+                    sc1, sc2, sc3, sc4 = st.columns([5.0, 1.7, 1.7, 1.6])
+                    with sc1:
+                        st.markdown(
+                            f"<div style='font-size:0.75rem; line-height:24px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;'>"
+                            f"🏷️ <b>{nick}</b> <span style='opacity:0.6; font-size:0.66rem;'>({coords['place']})</span></div>",
+                            unsafe_allow_html=True,
+                        )
+                    with sc2:
+                        if st.button("1st", key=f"use1_{s_idx}", use_container_width=True):
+                            st.session_state.lat = coords["lat"]
+                            st.session_state.lon = coords["lon"]
+                            st.session_state.city = nick
+                            st.query_params["lat"] = str(coords["lat"])
+                            st.query_params["lon"] = str(coords["lon"])
+                            st.query_params["city"] = nick
+                            st.session_state.active_expander = None
+                            st.rerun()
+                    with sc3:
+                        if st.button("2nd", key=f"use2_{s_idx}", use_container_width=True):
+                            st.session_state.loc2 = {"lat": coords["lat"], "lon": coords["lon"], "name": nick}
+                            st.session_state.loc2_enabled = True
+                            st.query_params["loc2_lat"] = str(coords["lat"])
+                            st.query_params["loc2_lon"] = str(coords["lon"])
+                            st.query_params["loc2_name"] = nick
+                            st.query_params["loc2_en"] = "1"
+                            st.session_state.active_expander = None
+                            st.rerun()
+                    with sc4:
+                        if st.button("✕", key=f"del_nick_{s_idx}", use_container_width=True):
+                            del st.session_state.saved_locs[nick]
+                            st.query_params["saved_locs_json"] = json.dumps(st.session_state.saved_locs)
+                            st.rerun()
+            st.markdown("<hr style='margin: 6px 0 4px 0; border-color: rgba(255,255,255,0.18);'/>", unsafe_allow_html=True)
+
         st.markdown(f"**{T['loc1_head']}**")
         with st.form(key="loc1_form"):
             q1 = st.text_input("Primary Location", placeholder=T["loc_placeholder"], label_visibility="collapsed")
+            nick1 = st.text_input("Nickname 1", placeholder=T["nick_placeholder"], label_visibility="collapsed")
             if st.form_submit_button(T["set_btn"], use_container_width=True) and q1:
                 res1 = resolve_location_string(q1)
                 if res1:
-                    st.session_state.lat, st.session_state.lon, st.session_state.city = res1
+                    display_name = nick1.strip() if nick1.strip() else res1[2]
+                    st.session_state.lat, st.session_state.lon, st.session_state.city = res1[0], res1[1], display_name
                     st.query_params["lat"] = str(res1[0])
                     st.query_params["lon"] = str(res1[1])
-                    st.query_params["city"] = res1[2]
+                    st.query_params["city"] = display_name
+                    if nick1.strip():
+                        st.session_state.saved_locs[nick1.strip()] = {
+                            "lat": res1[0],
+                            "lon": res1[1],
+                            "place": res1[2],
+                        }
+                        st.query_params["saved_locs_json"] = json.dumps(st.session_state.saved_locs)
                     st.session_state.active_expander = None
                     st.rerun()
                 else:
@@ -1546,12 +1717,13 @@ if st.session_state.active_expander == "loc":
                 st.session_state.lon = -0.1285
                 st.session_state.city = "Peterborough"
                 st.session_state.swap_locs = False
-                st.session_state.has_seen_splash = False
                 loc2_cache = st.session_state.loc2
                 loc2_en_cache = st.session_state.loc2_enabled
                 g_order_cache = ",".join(st.session_state.graph_order)
+                saved_cache = json.dumps(st.session_state.saved_locs)
                 st.query_params.clear()
                 st.query_params["g_order"] = g_order_cache
+                st.query_params["saved_locs_json"] = saved_cache
                 if loc2_cache:
                     st.query_params["loc2_lat"] = str(loc2_cache["lat"])
                     st.query_params["loc2_lon"] = str(loc2_cache["lon"])
@@ -1567,15 +1739,24 @@ if st.session_state.active_expander == "loc":
         st.markdown(f"**{T['loc2_head']}**")
         with st.form(key="loc2_form"):
             q2 = st.text_input("2nd Location", placeholder=T["loc_placeholder"], label_visibility="collapsed")
+            nick2 = st.text_input("Nickname 2", placeholder=T["nick_placeholder"], label_visibility="collapsed")
             if st.form_submit_button(T["set_btn"], use_container_width=True) and q2:
                 res2 = resolve_location_string(q2)
                 if res2:
-                    st.session_state.loc2 = {"lat": res2[0], "lon": res2[1], "name": res2[2]}
+                    display_name2 = nick2.strip() if nick2.strip() else res2[2]
+                    st.session_state.loc2 = {"lat": res2[0], "lon": res2[1], "name": display_name2}
                     st.session_state.loc2_enabled = True
                     st.query_params["loc2_lat"] = str(res2[0])
                     st.query_params["loc2_lon"] = str(res2[1])
-                    st.query_params["loc2_name"] = res2[2]
+                    st.query_params["loc2_name"] = display_name2
                     st.query_params["loc2_en"] = "1"
+                    if nick2.strip():
+                        st.session_state.saved_locs[nick2.strip()] = {
+                            "lat": res2[0],
+                            "lon": res2[1],
+                            "place": res2[2],
+                        }
+                        st.query_params["saved_locs_json"] = json.dumps(st.session_state.saved_locs)
                     st.session_state.active_expander = None
                     st.rerun()
                 else:
@@ -1611,7 +1792,7 @@ if st.session_state.active_expander == "loc":
 elif st.session_state.active_expander == "units":
     with st.container(key="units_box"):
         st.markdown(f"<div style='font-size:0.78rem; font-weight:700; margin-bottom:2px;'>{T['units_head']}</div>", unsafe_allow_html=True)
-        
+
         with st.container(key="units_selects"):
             u_col1, u_col2, u_col3 = st.columns(3)
             with u_col1:
@@ -1631,7 +1812,7 @@ elif st.session_state.active_expander == "units":
                     lang_keys,
                     index=lang_keys.index(st.session_state.lang),
                     format_func=lambda x: x.upper(),
-                    key="sel_lang"
+                    key="sel_lang",
                 )
                 if l_choice != st.session_state.lang:
                     st.session_state.lang = l_choice
@@ -1644,7 +1825,7 @@ elif st.session_state.active_expander == "units":
             g_label = T["graphs"].get(g_key, g_key)
             screen_tag = "Main" if idx < 4 else "More"
             badge_bg = "rgba(39, 174, 96, 0.35)" if idx < 4 else "rgba(128, 128, 128, 0.25)"
-            
+
             with st.container(key=f"sort_row_{idx}"):
                 r_col1, r_col2, r_col3 = st.columns([6.2, 1.9, 1.9])
                 with r_col1:
