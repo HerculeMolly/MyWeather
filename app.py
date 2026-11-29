@@ -1,4 +1,5 @@
 import base64
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 import json
 import math
@@ -104,7 +105,7 @@ if "lat" in st.query_params and "lon" in st.query_params:
 
 if "lat" not in st.session_state:
     try:
-        res = requests.get("https://ipapi.co/json/", timeout=2.5)
+        res = requests.get("https://ipapi.co/json/", timeout=2.0)
         if res.status_code == 200:
             data = res.json()
             if "latitude" in data and "longitude" in data:
@@ -120,9 +121,9 @@ if "lat" not in st.session_state:
         pass
 
 if "lat" not in st.session_state:
-    st.session_state.lat = 52.5785
-    st.session_state.lon = -0.1285
-    st.session_state.city = "Peterborough"
+    st.session_state.lat = 52.5583
+    st.session_state.lon = -0.1319
+    st.session_state.city = "Whittlesey"
 
 base_lat = st.session_state.lat
 base_lon = st.session_state.lon
@@ -344,7 +345,7 @@ st.markdown(
         width: 100%;
         background-color: #161616;
         color: #ffffff;
-        padding: 24px 16px;
+        padding: 20px 14px;
         box-sizing: border-box;
         border-radius: 8px;
         border: 1px solid rgba(128,128,128,0.3);
@@ -353,9 +354,9 @@ st.markdown(
     .splash-half {
         display: flex;
         align-items: center;
-        gap: 14px;
+        gap: 12px;
         width: 100%;
-        padding: 12px 20px;
+        padding: 12px 16px;
         background: rgba(255,255,255,0.03);
         border-radius: 6px;
     }
@@ -366,24 +367,25 @@ st.markdown(
         position: relative;
         background: #2d2d2d;
         border: 1px solid rgba(255,255,255,0.2);
-        padding: 10px 14px;
+        padding: 9px 13px;
         border-radius: 8px;
-        font-size: 0.88rem;
+        font-size: 0.86rem;
         font-weight: 600;
-        max-width: 72%;
+        max-width: 76%;
         box-shadow: 0 4px 12px rgba(0,0,0,0.4);
-        opacity: 0;
-        transform: scale(0.95);
-        animation: fadeInBubble 0.3s forwards;
+        animation: popIn 0.22s ease-out forwards;
+    }
+    .chat-bubble.summer-tint {
+        border-color: rgba(243, 156, 18, 0.45);
+    }
+    .chat-bubble.winter-tint {
+        border-color: rgba(59, 130, 246, 0.45);
     }
     
-    @keyframes fadeInBubble {
-        to { opacity: 1; transform: scale(1); }
+    @keyframes popIn {
+        from { opacity: 0; transform: translateY(4px) scale(0.97); }
+        to { opacity: 1; transform: translateY(0) scale(1); }
     }
-
-    .bubble-winter-1 { animation-delay: 0.0s; }
-    .bubble-summer { animation-delay: 1.0s; }
-    .bubble-winter-2 { animation-delay: 2.0s; }
 
     .st-key-top_nav_bar div[data-testid="stHorizontalBlock"] {
         display: flex !important;
@@ -686,18 +688,16 @@ def fetch_air_quality(latitude, longitude):
     return None
 
 
-def get_weather_smart_router(latitude, longitude):
-    pref = st.session_state.preferred_source
+def get_weather_smart_router(latitude, longitude, preferred="open_meteo"):
     sources = [("open_meteo", fetch_open_meteo), ("norway", fetch_met_norway)]
-    if pref == "norway":
+    if preferred == "norway":
         sources = [("norway", fetch_met_norway), ("open_meteo", fetch_open_meteo)]
 
     for name, fn in sources:
         try:
             res = fn(latitude, longitude)
             if res and "hourly" in res:
-                st.session_state.preferred_source = name
-                return res, False
+                return res, False, name
         except Exception:
             continue
 
@@ -705,14 +705,14 @@ def get_weather_smart_router(latitude, longitude):
         try:
             res = fn(latitude, longitude)
             if res and "hourly" in res:
-                return res, False
+                return res, False, name
         except Exception:
             continue
 
-    return None, True
+    return None, True, preferred
 
 
-# 6. Dynamic & Personalized Splash Screen Execution on First Load
+# 6. Instant Status-Aware Splash Screen + Concurrent Background Fetch
 def get_encoded_logo(filename, label, size_px=50):
     try:
         with open(filename, "rb") as f:
@@ -722,75 +722,107 @@ def get_encoded_logo(filename, label, size_px=50):
         return f'<div style="border: 1.5px dashed rgba(128,128,128,0.4); border-radius: 50%; width: {size_px}px; height: {size_px}px; display: flex; align-items: center; justify-content: center; font-size: 0.5rem; opacity: 0.6; flex-shrink:0;" title="{label}">{label}</div>'
 
 
-def pick_splash_dialogue():
-    # Detect if user has a custom nickname active or saved
-    custom_nick = None
-    if st.session_state.saved_locs:
-        # Prefer active city if it matches a saved nickname
-        if city_name in st.session_state.saved_locs:
-            custom_nick = city_name
-        elif effective_loc2 and effective_loc2["name"] in st.session_state.saved_locs:
-            custom_nick = effective_loc2["name"]
-        else:
-            custom_nick = next(iter(st.session_state.saved_locs.keys()))
-
-    general_scripts = [
-        ("Hello", "Fetching weather information now", "Well hurry up, I’m freezing"),
-        ("Brrr... is it rain again?", "Checking the radar, hold your coat", "Make it quick, my whiskers are frosted"),
-        ("Morning sunshine", "Pulling the latest forecast for you", "Less chatting, more barometer readings"),
-        ("Still dark out there?", "Checking sunrise and UV levels now", "Wake me up when it hits twenty degrees"),
-        ("Any wind today?", "Measuring gusts and pressure drops", "Just tell me if I need my thermal hat"),
-    ]
-
-    if custom_nick:
-        personalized_scripts = [
-            (f"Checking {custom_nick}?", f"Fetching {custom_nick}'s weather right now", "Well hurry up, I’m freezing"),
-            ("Hello", f"Pulling the latest forecast for {custom_nick}", f"Tell {custom_nick} to put the kettle on"),
-            (f"Is it warmer at {custom_nick}?", "Comparing pressure and wind speeds now", "Make it snappy, my paws are numb"),
-        ]
-        pool = general_scripts + personalized_scripts
-    else:
-        pool = general_scripts
-
-    return random.choice(pool)
-
-
-if not st.session_state.has_seen_splash:
-    logo_summer_splash = get_encoded_logo("logo_summer.png", "Summer", 50)
-    logo_winter_splash = get_encoded_logo("logo_winter.png", "Winter", 50)
-    w_line1, s_line, w_line2 = pick_splash_dialogue()
-
-    splash_placeholder = st.empty()
-    splash_placeholder.markdown(
+def render_splash_frame(placeholder, summer_logo, winter_logo, w_line1, s_line, w_line2=None, status_footer="LIVE API ROUTER"):
+    w_bubble_2 = f'<div class="chat-bubble winter-tint">{w_line2}</div>' if w_line2 else ""
+    placeholder.markdown(
         f"""
         <div class="splash-container">
             <div class="splash-half top">
-                {logo_summer_splash}
-                <div class="chat-bubble bubble-summer">{s_line}</div>
+                {summer_logo}
+                <div class="chat-bubble summer-tint">{s_line}</div>
             </div>
-            <div style="font-size:0.75rem; opacity:0.5; font-weight:600; letter-spacing:1px;">MYWEATHER BOOT SEQUENCE</div>
+            <div style="font-size:0.72rem; opacity:0.55; font-weight:700; letter-spacing:1.2px;">{status_footer}</div>
             <div class="splash-half bottom">
-                <div style="display:flex; flex-direction:column; align-items:flex-end; gap:6px; width:100%;">
-                    <div class="chat-bubble bubble-winter-1">{w_line1}</div>
-                    <div class="chat-bubble bubble-winter-2">{w_line2}</div>
+                <div style="display:flex; flex-direction:column; align-items:flex-end; gap:8px; width:100%;">
+                    <div class="chat-bubble winter-tint">{w_line1}</div>
+                    {w_bubble_2}
                 </div>
-                {logo_winter_splash}
+                {winter_logo}
             </div>
         </div>
         """,
         unsafe_allow_html=True,
     )
 
-    # Pre-fetch data during the splash screen sequence
-    data, is_stale = get_weather_smart_router(lat, lon)
-    time.sleep(2.6)
+
+if not st.session_state.has_seen_splash:
+    logo_summer_splash = get_encoded_logo("logo_summer.png", "Summer", 50)
+    logo_winter_splash = get_encoded_logo("logo_winter.png", "Winter", 50)
+    splash_placeholder = st.empty()
+
+    pref_src = st.session_state.preferred_source
+    primary_label = "Open-Meteo" if pref_src == "open_meteo" else "MET Norway"
+    backup_label = "MET Norway" if pref_src == "open_meteo" else "Open-Meteo"
+
+    # Stage 1: Instant splash paint (0ms wait) while launching background fetch
+    opening_winter = random.choice([
+        f"Hello! Make it quick, {city_name} is freezing.",
+        f"Brrr... checking {city_name} again?",
+        f"Morning! Tell me {city_name} is warming up.",
+    ])
+    opening_summer = f"Reaching out to {primary_label} for {city_name}..."
+
+    render_splash_frame(
+        splash_placeholder,
+        logo_summer_splash,
+        logo_winter_splash,
+        w_line1=opening_winter,
+        s_line=opening_summer,
+        status_footer=f"CONNECTING • {primary_label.upper()}",
+    )
+
+    # Fire weather & air-quality fetch concurrently so browser never blocks on network
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        weather_future = executor.submit(get_weather_smart_router, lat, lon, pref_src)
+        aq_future = executor.submit(fetch_air_quality, lat, lon)
+
+        start_ts = time.time()
+        pivoted_ui = False
+
+        # Poll every 120ms so fast responses dismiss immediately
+        while not weather_future.done():
+            elapsed = time.time() - start_ts
+            if elapsed >= 1.15 and not pivoted_ui:
+                pivoted_ui = True
+                render_splash_frame(
+                    splash_placeholder,
+                    logo_summer_splash,
+                    logo_winter_splash,
+                    w_line1=f"{primary_label} is ghosting us again...",
+                    s_line=f"Pivoting to {backup_label}, hang on...",
+                    w_line2="Well hurry up, my whiskers are frosted!",
+                    status_footer=f"FAST-FAIL PIVOT • {backup_label.upper()}",
+                )
+            elif elapsed >= 0.45 and not pivoted_ui:
+                render_splash_frame(
+                    splash_placeholder,
+                    logo_summer_splash,
+                    logo_winter_splash,
+                    w_line1=opening_winter,
+                    s_line=opening_summer,
+                    w_line2="Well hurry up, I’m freezing!",
+                    status_footer=f"FETCHING • {primary_label.upper()}",
+                )
+            time.sleep(0.12)
+
+        data, is_stale, winning_source = weather_future.result()
+        st.session_state.preferred_source = winning_source
+        try:
+            aq_data = aq_future.result(timeout=0.35)
+        except Exception:
+            aq_data = None
+
+    # Brief micro-pause (0.25s) only if cached/instant so the frame doesn't flicker unreadably
+    total_elapsed = time.time() - start_ts
+    if total_elapsed < 0.30:
+        time.sleep(0.30 - total_elapsed)
+
     st.session_state.has_seen_splash = True
     splash_placeholder.empty()
-    st.rerun()
-
-# Normal Data Fetch for subsequent renders
-data, is_stale = get_weather_smart_router(lat, lon)
-aq_data = fetch_air_quality(lat, lon)
+else:
+    data, is_stale, winning_source = get_weather_smart_router(lat, lon, st.session_state.preferred_source)
+    st.session_state.preferred_source = winning_source
+    aq_data = fetch_air_quality(lat, lon)
 
 tz_name = data.get("timezone", "Europe/London") if data else "Europe/London"
 try:
@@ -910,7 +942,7 @@ else:
 
 slice_data_2 = None
 if effective_loc2 and st.session_state.loc2_enabled:
-    d2, stale2 = get_weather_smart_router(effective_loc2["lat"], effective_loc2["lon"])
+    d2, stale2, _ = get_weather_smart_router(effective_loc2["lat"], effective_loc2["lon"], st.session_state.preferred_source)
     if d2 and "hourly" in d2 and not stale2:
         h2 = d2["hourly"]
         t2 = h2["time"]
@@ -1711,11 +1743,11 @@ if st.session_state.active_expander == "loc":
                 else:
                     st.error("Location not found.")
 
-        if st.session_state.city != "Peterborough":
+        if st.session_state.city != "Whittlesey":
             if st.button(T["reset_btn"], use_container_width=True, key="reset_loc_btn"):
-                st.session_state.lat = 52.5785
-                st.session_state.lon = -0.1285
-                st.session_state.city = "Peterborough"
+                st.session_state.lat = 52.5583
+                st.session_state.lon = -0.1319
+                st.session_state.city = "Whittlesey"
                 st.session_state.swap_locs = False
                 loc2_cache = st.session_state.loc2
                 loc2_en_cache = st.session_state.loc2_enabled
