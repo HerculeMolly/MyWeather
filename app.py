@@ -10,7 +10,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-# 1. Page Configuration & Pre-Boot Dark Background (Masks White Flash)
+# 1. Page Configuration & Zero-Flicker Pre-Boot Veil
 st.set_page_config(
     page_title="MyWeather — 24h Rolling Forecast", page_icon="🌤️", layout="centered"
 )
@@ -25,6 +25,22 @@ st.markdown(
     header, .stAppHeader, #MainMenu, footer {
         display: none !important;
         visibility: hidden !important;
+    }
+    /* Immediate Anti-Flicker Veil for Fresh Boots */
+    #mw-boot-veil {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100vw;
+        height: 100vh;
+        background-color: #161616;
+        z-index: 999999;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        align-items: center;
+        padding: 20px 14px;
+        box-sizing: border-box;
     }
     </style>
     """,
@@ -712,7 +728,7 @@ def get_weather_smart_router(latitude, longitude, preferred="open_meteo"):
     return None, True, preferred
 
 
-# 6. Instant Status-Aware Splash Screen + Concurrent Background Fetch
+# 6. Instant Zero-Flicker Splash Screen + Concurrent Background Fetch
 def get_encoded_logo(filename, label, size_px=50):
     try:
         with open(filename, "rb") as f:
@@ -726,18 +742,20 @@ def render_splash_frame(placeholder, summer_logo, winter_logo, w_line1, s_line, 
     w_bubble_2 = f'<div class="chat-bubble winter-tint">{w_line2}</div>' if w_line2 else ""
     placeholder.markdown(
         f"""
-        <div class="splash-container">
-            <div class="splash-half top">
-                {summer_logo}
-                <div class="chat-bubble summer-tint">{s_line}</div>
-            </div>
-            <div style="font-size:0.72rem; opacity:0.55; font-weight:700; letter-spacing:1.2px;">{status_footer}</div>
-            <div class="splash-half bottom">
-                <div style="display:flex; flex-direction:column; align-items:flex-end; gap:8px; width:100%;">
-                    <div class="chat-bubble winter-tint">{w_line1}</div>
-                    {w_bubble_2}
+        <div id="mw-boot-veil">
+            <div class="splash-container" style="border:none; background:transparent; padding:0; height:100%;">
+                <div class="splash-half top">
+                    {summer_logo}
+                    <div class="chat-bubble summer-tint">{s_line}</div>
                 </div>
-                {winter_logo}
+                <div style="font-size:0.72rem; opacity:0.55; font-weight:700; letter-spacing:1.2px;">{status_footer}</div>
+                <div class="splash-half bottom">
+                    <div style="display:flex; flex-direction:column; align-items:flex-end; gap:8px; width:100%;">
+                        <div class="chat-bubble winter-tint">{w_line1}</div>
+                        {w_bubble_2}
+                    </div>
+                    {winter_logo}
+                </div>
             </div>
         </div>
         """,
@@ -754,7 +772,6 @@ if not st.session_state.has_seen_splash:
     primary_label = "Open-Meteo" if pref_src == "open_meteo" else "MET Norway"
     backup_label = "MET Norway" if pref_src == "open_meteo" else "Open-Meteo"
 
-    # Stage 1: Instant splash paint (0ms wait) while launching background fetch
     opening_winter = random.choice([
         f"Hello! Make it quick, {city_name} is freezing.",
         f"Brrr... checking {city_name} again?",
@@ -762,6 +779,7 @@ if not st.session_state.has_seen_splash:
     ])
     opening_summer = f"Reaching out to {primary_label} for {city_name}..."
 
+    # Paint splash immediately inside the anti-flicker veil (0ms wait)
     render_splash_frame(
         splash_placeholder,
         logo_summer_splash,
@@ -771,7 +789,7 @@ if not st.session_state.has_seen_splash:
         status_footer=f"CONNECTING • {primary_label.upper()}",
     )
 
-    # Fire weather & air-quality fetch concurrently so browser never blocks on network
+    # Fire weather & air-quality fetch concurrently
     with ThreadPoolExecutor(max_workers=2) as executor:
         weather_future = executor.submit(get_weather_smart_router, lat, lon, pref_src)
         aq_future = executor.submit(fetch_air_quality, lat, lon)
@@ -779,7 +797,6 @@ if not st.session_state.has_seen_splash:
         start_ts = time.time()
         pivoted_ui = False
 
-        # Poll every 120ms so fast responses dismiss immediately
         while not weather_future.done():
             elapsed = time.time() - start_ts
             if elapsed >= 1.15 and not pivoted_ui:
@@ -812,7 +829,6 @@ if not st.session_state.has_seen_splash:
         except Exception:
             aq_data = None
 
-    # Brief micro-pause (0.25s) only if cached/instant so the frame doesn't flicker unreadably
     total_elapsed = time.time() - start_ts
     if total_elapsed < 0.30:
         time.sleep(0.30 - total_elapsed)
