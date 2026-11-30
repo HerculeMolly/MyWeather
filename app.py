@@ -5,6 +5,7 @@ import json
 import math
 import random
 import time
+from urllib.parse import quote
 from zoneinfo import ZoneInfo
 import requests
 import streamlit as st
@@ -330,7 +331,7 @@ TRANSLATIONS = {
 
 T = TRANSLATIONS.get(st.session_state.lang, TRANSLATIONS["en"])
 
-# 4. Shared WashDry CSS Architecture & Scrollable Expanders
+# 4. Shared WashDry CSS Architecture & Scrollable Expanders (High-Contrast Dark Theme Fixed)
 st.markdown(
     """
     <style>
@@ -417,6 +418,9 @@ st.markdown(
         padding: 1px 2px !important;
         min-height: 30px !important;
         height: 30px !important;
+        background-color: #262626 !important;
+        color: #ffffff !important;
+        border: 1px solid rgba(255,255,255,0.2) !important;
     }
 
     /* Scrollable Expander Containers */
@@ -430,17 +434,41 @@ st.markdown(
         margin-bottom: 4px !important;
         box-shadow: 0 10px 25px rgba(0,0,0,0.5) !important;
         width: 100% !important;
-        max-height: 310px !important;
+        max-height: 330px !important;
         overflow-y: auto !important;
         box-sizing: border-box !important;
     }
-    .st-key-loc_box *, .st-key-units_box *, .st-key-guide_box * {
+    .st-key-loc_box p, .st-key-loc_box span, .st-key-loc_box div, .st-key-loc_box label,
+    .st-key-units_box p, .st-key-units_box span, .st-key-units_box div, .st-key-units_box label,
+    .st-key-guide_box p, .st-key-guide_box li, .st-key-guide_box strong {
         color: #ffffff !important;
     }
-    .st-key-loc_box input {
+    /* Explicit Dark Inputs & Buttons inside Expanders (Prevents White-on-White) */
+    .st-key-loc_box input, .st-key-loc_box [data-baseweb="input"], .st-key-loc_box [data-baseweb="base-input"] {
         background-color: #2d2d2d !important;
         color: #ffffff !important;
-        border: 1px solid rgba(255,255,255,0.2) !important;
+        -webkit-text-fill-color: #ffffff !important;
+        caret-color: #ffffff !important;
+        border-color: rgba(255,255,255,0.28) !important;
+    }
+    .st-key-loc_box input::placeholder {
+        color: rgba(255,255,255,0.55) !important;
+        -webkit-text-fill-color: rgba(255,255,255,0.55) !important;
+    }
+    .st-key-loc_box button, .st-key-units_box button {
+        background-color: #2d2d2d !important;
+        color: #ffffff !important;
+        border: 1px solid rgba(255,255,255,0.28) !important;
+    }
+    .st-key-loc_box button p, .st-key-units_box button p {
+        color: #ffffff !important;
+    }
+    .st-key-loc_box [data-testid="stForm"] {
+        border: 1px solid rgba(255,255,255,0.14) !important;
+        background-color: rgba(255,255,255,0.02) !important;
+        padding: 8px !important;
+        border-radius: 6px !important;
+        margin-bottom: 6px !important;
     }
 
     /* Compact Saved Nickname Rows */
@@ -511,6 +539,7 @@ st.markdown(
         padding-left: 6px !important;
         padding-right: 4px !important;
         background-color: #2d2d2d !important;
+        color: #ffffff !important;
     }
 
     div[class*="st-key-sort_row_"] div[data-testid="stHorizontalBlock"] {
@@ -1236,28 +1265,28 @@ def build_svg_block(charts_to_render):
             svg_parts.append(f'<rect x="{px_prob-19}" y="{py_prob-7.5}" width="38" height="15" fill="#1f1f1f" stroke="#2980b9" stroke-width="0.75" rx="3"/>')
             svg_parts.append(f'<text x="{px_prob}" y="{py_prob+3.5}" font-size="11" font-weight="600" fill="#ffffff" text-anchor="middle">{max_prob}</text>')
 
-            # Peak Rain Rate Pill (Xmm/hr) with downward arrow shifted to the LEFT of the text
+            # Peak Rain Rate Pill (Xmm/hr) with downward arrow shifted cleanly to the LEFT of the text
             max_mm = max(mms)
             total_24h = sum(mms[:24])
+            peak_pill_x = -999
             if max_mm > 0.0:
                 peak_idx = mms.index(max_mm)
                 px_mm = pts_p[peak_idx][0]
-                px_mm = max(PAD_L + 24, min(W - PAD_R - 24, px_mm))
+                px_mm = max(PAD_L + 26, min(W - PAD_R - 26, px_mm))
 
                 peak_pill_y = y0 + 3
                 peak_pill_x = px_mm
 
                 tot_pill_x = W - PAD_R - 24 if total_24h >= 0.05 else -999
-                if tot_pill_x > 0 and abs(peak_pill_x - tot_pill_x) < 48:
-                    peak_pill_x = max(PAD_L + 24, peak_pill_x - 46)
+                if tot_pill_x > 0 and abs(peak_pill_x - tot_pill_x) < 52:
+                    peak_pill_x = max(PAD_L + 26, peak_pill_x - 50)
 
-                if abs(peak_pill_x - (icon_x + 9)) < 42:
-                    peak_pill_x = icon_x - 24
+                if abs(peak_pill_x - (icon_x + 9)) < 46:
+                    peak_pill_x = icon_x - 28
 
-                svg_parts.append(f'<rect x="{peak_pill_x-24}" y="{peak_pill_y}" width="48" height="14" fill="#d1d5db" stroke="#2980b9" stroke-width="0.85" rx="2.5"/>')
-                # Downward arrow positioned on the left side of the pill
-                svg_parts.append(f'<g transform="translate({peak_pill_x-18}, {peak_pill_y+7})"><polygon points="0,3.5 -3,-2 3,-2" fill="#2980b9"/></g>')
-                svg_parts.append(f'<text x="{peak_pill_x+3}" y="{peak_pill_y+10.5}" font-size="9" font-weight="700" fill="#1f1f1f" text-anchor="middle">{max_mm:.1f}mm/hr</text>')
+                svg_parts.append(f'<rect x="{peak_pill_x-26}" y="{peak_pill_y}" width="52" height="14" fill="#d1d5db" stroke="#2980b9" stroke-width="0.85" rx="2.5"/>')
+                svg_parts.append(f'<g transform="translate({peak_pill_x-20}, {peak_pill_y+7})"><polygon points="0,3.5 -3,-2 3,-2" fill="#2980b9"/></g>')
+                svg_parts.append(f'<text x="{peak_pill_x+4}" y="{peak_pill_y+10.5}" font-size="9" font-weight="700" fill="#1f1f1f" text-anchor="middle">{max_mm:.1f}mm/hr</text>')
 
             max_h_val = max(hums_raw)
             min_h_val = min(hums_raw)
@@ -1278,8 +1307,8 @@ def build_svg_block(charts_to_render):
 
             if abs(hhx - px_prob) < 42 and abs(hhy - py_prob) < 18:
                 hhx = min(W - PAD_R - 22, hhx + 46) if hhx + 46 <= W - PAD_R - 22 else max(PAD_L + 22, hhx - 46)
-            if max_mm > 0.0 and abs(hhx - peak_pill_x) < 44:
-                hhx = max(PAD_L + 22, hhx - 46)
+            if peak_pill_x > 0 and abs(hhx - peak_pill_x) < 48:
+                hhx = max(PAD_L + 22, hhx - 50)
             if tot_pill_x > 0 and abs(hhx - tot_pill_x) < 48 and abs(hhy - (y0 + 9.5)) < 20:
                 hhx = max(PAD_L + 22, hhx - 52)
 
@@ -1618,6 +1647,7 @@ with st.container(key="top_nav_bar"):
         open_1 = (st.session_state.active_expander == "loc")
         if st.button("📍", use_container_width=True, key="btn_loc"):
             st.session_state.active_expander = None if open_1 else "loc"
+            st.session_state.pending_loc_choices = None
             st.rerun()
 
     with col_b2:
@@ -1644,45 +1674,39 @@ with st.container(key="top_nav_bar"):
 # ==========================================
 def resolve_location_string(query_str):
     q = query_str.strip()
-    if "," in q:
-        try:
-            parts = q.split(",")
-            if len(parts) == 2:
-                # Check if it's lat,lon coordinates
-                try:
-                    return [(float(parts[0].strip()), float(parts[1].strip()), f"{parts[0].strip()}, {parts[1].strip()}", 0)]
-                except ValueError:
-                    pass
-        except Exception:
-            pass
+    filter_hint = None
+    search_name = q
 
+    if "," in q:
+        parts = q.split(",", 1)
+        if len(parts) == 2:
+            try:
+                lat_val = float(parts[0].strip())
+                lon_val = float(parts[1].strip())
+                return [(lat_val, lon_val, f"{lat_val}, {lon_val}", 0)]
+            except ValueError:
+                search_name = parts[0].strip()
+                filter_hint = parts[1].strip().lower()
+
+    # Check UK Postcode
     try:
-        q_up = q.upper()
-        res = requests.get(f"https://api.postcodes.io/postcodes/{q_up}", timeout=3)
-        if res.status_code == 200 and res.json().get("result"):
-            r = res.json()["result"]
-            return [(r["latitude"], r["longitude"], f"{r.get('admin_district', q_up)} ({q_up})", 0)]
+        q_up = search_name.upper().replace(" ", "")
+        if 5 <= len(q_up) <= 7 and any(c.isdigit() for c in q_up):
+            res = requests.get(f"https://api.postcodes.io/postcodes/{quote(q_up)}", timeout=3)
+            if res.status_code == 200 and res.json().get("result"):
+                r = res.json()["result"]
+                return [(r["latitude"], r["longitude"], f"{r.get('admin_district', q_up)} ({search_name.upper()})", 0)]
     except Exception:
         pass
 
+    # Query Open-Meteo Geocoding with clean base name
     try:
-        # Request multiple results for disambiguation & sorting
-        geo_url = f"https://geocoding-api.open-meteo.com/v1/search?name={q}&count=10&language=en&format=json"
-        geo_res = requests.get(geo_url, timeout=3)
+        geo_url = f"https://geocoding-api.open-meteo.com/v1/search?name={quote(search_name)}&count=12&language=en&format=json"
+        geo_res = requests.get(geo_url, timeout=3.5)
         if geo_res.status_code == 200:
             g_data = geo_res.json()
             if "results" in g_data and len(g_data["results"]) > 0:
                 candidates = g_data["results"]
-                
-                # Check comma filter hint (e.g. "Greenwich, London")
-                filter_hint = None
-                if "," in q:
-                    parts = q.split(",")
-                    q_term = parts[0].strip().lower()
-                    filter_hint = parts[1].strip().lower()
-                else:
-                    q_term = q.lower()
-
                 scored = []
                 for loc in candidates:
                     name = loc.get("name", "")
@@ -1690,15 +1714,16 @@ def resolve_location_string(query_str):
                     admin1 = loc.get("admin1", "")
                     admin2 = loc.get("admin2", "")
                     pop = loc.get("population", 0) or 0
-                    
+
                     label_parts = [name]
-                    if admin1 and admin1 != name:
+                    if admin2 and admin2 != name:
+                        label_parts.append(admin2)
+                    elif admin1 and admin1 != name:
                         label_parts.append(admin1)
                     if country:
                         label_parts.append(country)
                     label = ", ".join(label_parts)
-                    
-                    # Scoring: UK/European proximity + population + exact name match boost
+
                     score = math.log10(pop + 10)
                     c_code = loc.get("country_code", "").upper()
                     if c_code in ["GB", "UK"]:
@@ -1707,19 +1732,18 @@ def resolve_location_string(query_str):
                         score += 2.0
 
                     if filter_hint:
-                        combined_meta = f"{admin1} {admin2} {country}".lower()
+                        combined_meta = f"{admin1} {admin2} {country} {c_code}".lower()
                         if filter_hint in combined_meta:
-                            score += 15.0
+                            score += 20.0
 
                     scored.append((score, loc["latitude"], loc["longitude"], label))
 
                 scored.sort(key=lambda x: x[0], reverse=True)
-                
-                # Return top unique locations (up to 3)
+
                 seen_coords = set()
                 top_results = []
                 for score, lat_v, lon_v, lbl in scored:
-                    coord_key = (round(lat_v, 3), round(lon_v, 3))
+                    coord_key = (round(lat_v, 2), round(lon_v, 2))
                     if coord_key not in seen_coords:
                         seen_coords.add(coord_key)
                         top_results.append((lat_v, lon_v, lbl, score))
@@ -1777,7 +1801,7 @@ if st.session_state.active_expander == "loc":
 
         # Pending Disambiguation Picker (Top 3 Choices)
         if st.session_state.pending_loc_choices:
-            st.markdown("<div style='font-size:0.76rem; font-weight:700; color:#f59e0b; margin-bottom:4px;'>Multiple matches found. Select exact location:</div>", unsafe_allow_html=True)
+            st.markdown("<div style='font-size:0.78rem; font-weight:700; color:#fbbf24; margin-bottom:4px;'>Multiple matches found — tap one:</div>", unsafe_allow_html=True)
             for c_idx, (c_lat, c_lon, c_lbl, _) in enumerate(st.session_state.pending_loc_choices):
                 if st.button(f"📌 {c_lbl}", key=f"pick_loc_{c_idx}", use_container_width=True):
                     display_name = st.session_state.pending_nick1.strip() if st.session_state.pending_nick1.strip() else c_lbl
@@ -1793,7 +1817,7 @@ if st.session_state.active_expander == "loc":
                         st.query_params["lat"] = str(c_lat)
                         st.query_params["lon"] = str(c_lon)
                         st.query_params["city"] = display_name
-                    
+
                     if st.session_state.pending_nick1.strip():
                         st.session_state.saved_locs[st.session_state.pending_nick1.strip()] = {
                             "lat": c_lat, "lon": c_lon, "place": c_lbl
@@ -1814,7 +1838,8 @@ if st.session_state.active_expander == "loc":
         with st.form(key="loc1_form"):
             q1 = st.text_input("Primary Location", placeholder=T["loc_placeholder"], label_visibility="collapsed")
             nick1 = st.text_input("Nickname 1", placeholder=T["nick_placeholder"], label_visibility="collapsed")
-            if st.form_submit_button(T["set_btn"], use_container_width=True) and q1:
+            submitted1 = st.form_submit_button(T["set_btn"], use_container_width=True)
+            if submitted1 and q1.strip():
                 results = resolve_location_string(q1)
                 if results:
                     if len(results) == 1 or ("," in q1):
@@ -1827,6 +1852,7 @@ if st.session_state.active_expander == "loc":
                         if nick1.strip():
                             st.session_state.saved_locs[nick1.strip()] = {"lat": c_lat, "lon": c_lon, "place": c_lbl}
                             st.query_params["saved_locs_json"] = json.dumps(st.session_state.saved_locs)
+                        st.session_state.pending_loc_choices = None
                         st.session_state.active_expander = None
                         st.rerun()
                     else:
@@ -1843,6 +1869,7 @@ if st.session_state.active_expander == "loc":
                 st.session_state.lon = -0.1319
                 st.session_state.city = "Whittlesey"
                 st.session_state.swap_locs = False
+                st.session_state.pending_loc_choices = None
                 loc2_cache = st.session_state.loc2
                 loc2_en_cache = st.session_state.loc2_enabled
                 g_order_cache = ",".join(st.session_state.graph_order)
@@ -1866,7 +1893,8 @@ if st.session_state.active_expander == "loc":
         with st.form(key="loc2_form"):
             q2 = st.text_input("2nd Location", placeholder=T["loc_placeholder"], label_visibility="collapsed")
             nick2 = st.text_input("Nickname 2", placeholder=T["nick_placeholder"], label_visibility="collapsed")
-            if st.form_submit_button(T["set_btn"], use_container_width=True) and q2:
+            submitted2 = st.form_submit_button(T["set_btn"], use_container_width=True)
+            if submitted2 and q2.strip():
                 results2 = resolve_location_string(q2)
                 if results2:
                     if len(results2) == 1 or ("," in q2):
@@ -1881,6 +1909,7 @@ if st.session_state.active_expander == "loc":
                         if nick2.strip():
                             st.session_state.saved_locs[nick2.strip()] = {"lat": c_lat, "lon": c_lon, "place": c_lbl}
                             st.query_params["saved_locs_json"] = json.dumps(st.session_state.saved_locs)
+                        st.session_state.pending_loc_choices = None
                         st.session_state.active_expander = None
                         st.rerun()
                     else:
