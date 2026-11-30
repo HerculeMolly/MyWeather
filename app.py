@@ -54,6 +54,12 @@ if "preferred_source" not in st.session_state:
     st.session_state.preferred_source = "open_meteo"
 if "has_seen_splash" not in st.session_state:
     st.session_state.has_seen_splash = False
+if "pending_loc_choices" not in st.session_state:
+    st.session_state.pending_loc_choices = None
+if "pending_nick1" not in st.session_state:
+    st.session_state.pending_nick1 = ""
+if "pending_is_loc2" not in st.session_state:
+    st.session_state.pending_is_loc2 = False
 
 # Load Saved Location Nicknames from Query Params if present
 if "saved_locs_json" in st.query_params:
@@ -1005,7 +1011,7 @@ def build_svg_block(charts_to_render):
     PAD_R = 6
     PLOT_W = W - PAD_L - PAD_R
     HEADER_H = 16
-    STRIP_H = 68  # ~30% reduced height for iPad space
+    STRIP_H = 68
 
     TOTAL_H = HEADER_H + len(charts_to_render) * STRIP_H
 
@@ -1098,7 +1104,7 @@ def build_svg_block(charts_to_render):
     for row_idx, metric in enumerate(charts_to_render):
         y0 = HEADER_H + row_idx * STRIP_H
         y1 = y0 + STRIP_H
-        top_pad = y0 + 22  # Shifted down below icon zone
+        top_pad = y0 + 22
         bot_pad = y1 - 8
 
         for dx1, dx2 in day_rects:
@@ -1230,7 +1236,7 @@ def build_svg_block(charts_to_render):
             svg_parts.append(f'<rect x="{px_prob-19}" y="{py_prob-7.5}" width="38" height="15" fill="#1f1f1f" stroke="#2980b9" stroke-width="0.75" rx="3"/>')
             svg_parts.append(f'<text x="{px_prob}" y="{py_prob+3.5}" font-size="11" font-weight="600" fill="#ffffff" text-anchor="middle">{max_prob}</text>')
 
-            # Peak Rain Rate Pill (Xmm/hr) with fixed syntax quoting
+            # Peak Rain Rate Pill (Xmm/hr) with downward arrow shifted to the LEFT of the text
             max_mm = max(mms)
             total_24h = sum(mms[:24])
             if max_mm > 0.0:
@@ -1249,8 +1255,9 @@ def build_svg_block(charts_to_render):
                     peak_pill_x = icon_x - 24
 
                 svg_parts.append(f'<rect x="{peak_pill_x-24}" y="{peak_pill_y}" width="48" height="14" fill="#d1d5db" stroke="#2980b9" stroke-width="0.85" rx="2.5"/>')
-                svg_parts.append(f'<g transform="translate({peak_pill_x-13}, {peak_pill_y+7})"><polygon points="0,5 -3.5,-1.5 3.5,-1.5" fill="#2980b9"/></g>')
-                svg_parts.append(f'<text x="{peak_pill_x+4}" y="{peak_pill_y+10.5}" font-size="9" font-weight="700" fill="#1f1f1f" text-anchor="middle">{max_mm:.1f}mm/hr</text>')
+                # Downward arrow positioned on the left side of the pill
+                svg_parts.append(f'<g transform="translate({peak_pill_x-18}, {peak_pill_y+7})"><polygon points="0,3.5 -3,-2 3,-2" fill="#2980b9"/></g>')
+                svg_parts.append(f'<text x="{peak_pill_x+3}" y="{peak_pill_y+10.5}" font-size="9" font-weight="700" fill="#1f1f1f" text-anchor="middle">{max_mm:.1f}mm/hr</text>')
 
             max_h_val = max(hums_raw)
             min_h_val = min(hums_raw)
@@ -1632,34 +1639,96 @@ with st.container(key="top_nav_bar"):
             st.rerun()
 
 
+# ==========================================
+# COMMA-SMART + TOP 3 PROXIMITY RESOLVER
+# ==========================================
 def resolve_location_string(query_str):
     q = query_str.strip()
     if "," in q:
         try:
             parts = q.split(",")
-            return float(parts[0].strip()), float(parts[1].strip()), f"{parts[0].strip()}, {parts[1].strip()}"
-        except ValueError:
+            if len(parts) == 2:
+                # Check if it's lat,lon coordinates
+                try:
+                    return [(float(parts[0].strip()), float(parts[1].strip()), f"{parts[0].strip()}, {parts[1].strip()}", 0)]
+                except ValueError:
+                    pass
+        except Exception:
             pass
+
     try:
         q_up = q.upper()
         res = requests.get(f"https://api.postcodes.io/postcodes/{q_up}", timeout=3)
         if res.status_code == 200 and res.json().get("result"):
             r = res.json()["result"]
-            return r["latitude"], r["longitude"], f"{r.get('admin_district', q_up)} ({q_up})"
+            return [(r["latitude"], r["longitude"], f"{r.get('admin_district', q_up)} ({q_up})", 0)]
     except Exception:
         pass
+
     try:
-        geo_url = f"https://geocoding-api.open-meteo.com/v1/search?name={q}&count=1&language=en&format=json"
+        # Request multiple results for disambiguation & sorting
+        geo_url = f"https://geocoding-api.open-meteo.com/v1/search?name={q}&count=10&language=en&format=json"
         geo_res = requests.get(geo_url, timeout=3)
         if geo_res.status_code == 200:
             g_data = geo_res.json()
             if "results" in g_data and len(g_data["results"]) > 0:
-                loc = g_data["results"][0]
-                label = f"{loc.get('name', q)}, {loc.get('country', '')}".strip(", ")
-                return loc["latitude"], loc["longitude"], label
+                candidates = g_data["results"]
+                
+                # Check comma filter hint (e.g. "Greenwich, London")
+                filter_hint = None
+                if "," in q:
+                    parts = q.split(",")
+                    q_term = parts[0].strip().lower()
+                    filter_hint = parts[1].strip().lower()
+                else:
+                    q_term = q.lower()
+
+                scored = []
+                for loc in candidates:
+                    name = loc.get("name", "")
+                    country = loc.get("country", "")
+                    admin1 = loc.get("admin1", "")
+                    admin2 = loc.get("admin2", "")
+                    pop = loc.get("population", 0) or 0
+                    
+                    label_parts = [name]
+                    if admin1 and admin1 != name:
+                        label_parts.append(admin1)
+                    if country:
+                        label_parts.append(country)
+                    label = ", ".join(label_parts)
+                    
+                    # Scoring: UK/European proximity + population + exact name match boost
+                    score = math.log10(pop + 10)
+                    c_code = loc.get("country_code", "").upper()
+                    if c_code in ["GB", "UK"]:
+                        score += 5.0
+                    elif c_code in ["FR", "DE", "IE", "NL", "BE", "ES", "IT"]:
+                        score += 2.0
+
+                    if filter_hint:
+                        combined_meta = f"{admin1} {admin2} {country}".lower()
+                        if filter_hint in combined_meta:
+                            score += 15.0
+
+                    scored.append((score, loc["latitude"], loc["longitude"], label))
+
+                scored.sort(key=lambda x: x[0], reverse=True)
+                
+                # Return top unique locations (up to 3)
+                seen_coords = set()
+                top_results = []
+                for score, lat_v, lon_v, lbl in scored:
+                    coord_key = (round(lat_v, 3), round(lon_v, 3))
+                    if coord_key not in seen_coords:
+                        seen_coords.add(coord_key)
+                        top_results.append((lat_v, lon_v, lbl, score))
+                        if len(top_results) >= 3:
+                            break
+                return top_results
     except Exception:
         pass
-    return None
+    return []
 
 
 # ==========================================
@@ -1706,27 +1775,65 @@ if st.session_state.active_expander == "loc":
                             st.rerun()
             st.markdown("<hr style='margin: 6px 0 4px 0; border-color: rgba(255,255,255,0.18);'/>", unsafe_allow_html=True)
 
+        # Pending Disambiguation Picker (Top 3 Choices)
+        if st.session_state.pending_loc_choices:
+            st.markdown("<div style='font-size:0.76rem; font-weight:700; color:#f59e0b; margin-bottom:4px;'>Multiple matches found. Select exact location:</div>", unsafe_allow_html=True)
+            for c_idx, (c_lat, c_lon, c_lbl, _) in enumerate(st.session_state.pending_loc_choices):
+                if st.button(f"📌 {c_lbl}", key=f"pick_loc_{c_idx}", use_container_width=True):
+                    display_name = st.session_state.pending_nick1.strip() if st.session_state.pending_nick1.strip() else c_lbl
+                    if st.session_state.pending_is_loc2:
+                        st.session_state.loc2 = {"lat": c_lat, "lon": c_lon, "name": display_name}
+                        st.session_state.loc2_enabled = True
+                        st.query_params["loc2_lat"] = str(c_lat)
+                        st.query_params["loc2_lon"] = str(c_lon)
+                        st.query_params["loc2_name"] = display_name
+                        st.query_params["loc2_en"] = "1"
+                    else:
+                        st.session_state.lat, st.session_state.lon, st.session_state.city = c_lat, c_lon, display_name
+                        st.query_params["lat"] = str(c_lat)
+                        st.query_params["lon"] = str(c_lon)
+                        st.query_params["city"] = display_name
+                    
+                    if st.session_state.pending_nick1.strip():
+                        st.session_state.saved_locs[st.session_state.pending_nick1.strip()] = {
+                            "lat": c_lat, "lon": c_lon, "place": c_lbl
+                        }
+                        st.query_params["saved_locs_json"] = json.dumps(st.session_state.saved_locs)
+
+                    st.session_state.pending_loc_choices = None
+                    st.session_state.pending_nick1 = ""
+                    st.session_state.active_expander = None
+                    st.rerun()
+
+            if st.button("Cancel Search", key="cancel_picker", use_container_width=True):
+                st.session_state.pending_loc_choices = None
+                st.rerun()
+            st.markdown("<hr style='margin: 6px 0 4px 0; border-color: rgba(255,255,255,0.18);'/>", unsafe_allow_html=True)
+
         st.markdown(f"**{T['loc1_head']}**")
         with st.form(key="loc1_form"):
             q1 = st.text_input("Primary Location", placeholder=T["loc_placeholder"], label_visibility="collapsed")
             nick1 = st.text_input("Nickname 1", placeholder=T["nick_placeholder"], label_visibility="collapsed")
             if st.form_submit_button(T["set_btn"], use_container_width=True) and q1:
-                res1 = resolve_location_string(q1)
-                if res1:
-                    display_name = nick1.strip() if nick1.strip() else res1[2]
-                    st.session_state.lat, st.session_state.lon, st.session_state.city = res1[0], res1[1], display_name
-                    st.query_params["lat"] = str(res1[0])
-                    st.query_params["lon"] = str(res1[1])
-                    st.query_params["city"] = display_name
-                    if nick1.strip():
-                        st.session_state.saved_locs[nick1.strip()] = {
-                            "lat": res1[0],
-                            "lon": res1[1],
-                            "place": res1[2],
-                        }
-                        st.query_params["saved_locs_json"] = json.dumps(st.session_state.saved_locs)
-                    st.session_state.active_expander = None
-                    st.rerun()
+                results = resolve_location_string(q1)
+                if results:
+                    if len(results) == 1 or ("," in q1):
+                        c_lat, c_lon, c_lbl, _ = results[0]
+                        display_name = nick1.strip() if nick1.strip() else c_lbl
+                        st.session_state.lat, st.session_state.lon, st.session_state.city = c_lat, c_lon, display_name
+                        st.query_params["lat"] = str(c_lat)
+                        st.query_params["lon"] = str(c_lon)
+                        st.query_params["city"] = display_name
+                        if nick1.strip():
+                            st.session_state.saved_locs[nick1.strip()] = {"lat": c_lat, "lon": c_lon, "place": c_lbl}
+                            st.query_params["saved_locs_json"] = json.dumps(st.session_state.saved_locs)
+                        st.session_state.active_expander = None
+                        st.rerun()
+                    else:
+                        st.session_state.pending_loc_choices = results
+                        st.session_state.pending_nick1 = nick1
+                        st.session_state.pending_is_loc2 = False
+                        st.rerun()
                 else:
                     st.error("Location not found.")
 
@@ -1760,24 +1867,27 @@ if st.session_state.active_expander == "loc":
             q2 = st.text_input("2nd Location", placeholder=T["loc_placeholder"], label_visibility="collapsed")
             nick2 = st.text_input("Nickname 2", placeholder=T["nick_placeholder"], label_visibility="collapsed")
             if st.form_submit_button(T["set_btn"], use_container_width=True) and q2:
-                res2 = resolve_location_string(q2)
-                if res2:
-                    display_name2 = nick2.strip() if nick2.strip() else res2[2]
-                    st.session_state.loc2 = {"lat": res2[0], "lon": res2[1], "name": display_name2}
-                    st.session_state.loc2_enabled = True
-                    st.query_params["loc2_lat"] = str(res2[0])
-                    st.query_params["loc2_lon"] = str(res2[1])
-                    st.query_params["loc2_name"] = display_name2
-                    st.query_params["loc2_en"] = "1"
-                    if nick2.strip():
-                        st.session_state.saved_locs[nick2.strip()] = {
-                            "lat": res2[0],
-                            "lon": res2[1],
-                            "place": res2[2],
-                        }
-                        st.query_params["saved_locs_json"] = json.dumps(st.session_state.saved_locs)
-                    st.session_state.active_expander = None
-                    st.rerun()
+                results2 = resolve_location_string(q2)
+                if results2:
+                    if len(results2) == 1 or ("," in q2):
+                        c_lat, c_lon, c_lbl, _ = results2[0]
+                        display_name2 = nick2.strip() if nick2.strip() else c_lbl
+                        st.session_state.loc2 = {"lat": c_lat, "lon": c_lon, "name": display_name2}
+                        st.session_state.loc2_enabled = True
+                        st.query_params["loc2_lat"] = str(c_lat)
+                        st.query_params["loc2_lon"] = str(c_lon)
+                        st.query_params["loc2_name"] = display_name2
+                        st.query_params["loc2_en"] = "1"
+                        if nick2.strip():
+                            st.session_state.saved_locs[nick2.strip()] = {"lat": c_lat, "lon": c_lon, "place": c_lbl}
+                            st.query_params["saved_locs_json"] = json.dumps(st.session_state.saved_locs)
+                        st.session_state.active_expander = None
+                        st.rerun()
+                    else:
+                        st.session_state.pending_loc_choices = results2
+                        st.session_state.pending_nick1 = nick2
+                        st.session_state.pending_is_loc2 = True
+                        st.rerun()
                 else:
                     st.error("2nd Location not found.")
 
