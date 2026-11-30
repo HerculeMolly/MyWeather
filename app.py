@@ -1185,7 +1185,6 @@ def build_svg_block(charts_to_render):
             dx = max(PAD_L + 22, min(W - PAD_R - 22, dx))
 
             is_up = (max_diff >= 0)
-            # Taller arrow geometry as requested
             poly_points = "0,-6 4.5,1.5 -4.5,1.5" if is_up else "0,6 4.5,-1.5 -4.5,-1.5"
             arrow_svg = f'<polygon points="{poly_points}" fill="#ef4444"/>'
             abs_diff_str = f"{abs(int(round(max_diff)))}°"
@@ -1231,7 +1230,7 @@ def build_svg_block(charts_to_render):
             svg_parts.append(f'<rect x="{px_prob-19}" y="{py_prob-7.5}" width="38" height="15" fill="#1f1f1f" stroke="#2980b9" stroke-width="0.75" rx="3"/>')
             svg_parts.append(f'<text x="{px_prob}" y="{py_prob+3.5}" font-size="11" font-weight="600" fill="#ffffff" text-anchor="middle">{max_prob}</text>')
 
-            # Peak Rain Rate Pill (Xmm/hr) with downward arrow and sliding collision avoidance
+            # Peak Rain Rate Pill (Xmm/hr) with fixed syntax quoting
             max_mm = max(mms)
             total_24h = sum(mms[:24])
             if max_mm > 0.0:
@@ -1239,22 +1238,18 @@ def build_svg_block(charts_to_render):
                 px_mm = pts_p[peak_idx][0]
                 px_mm = max(PAD_L + 24, min(W - PAD_R - 24, px_mm))
 
-                # Default top position for peak mm/hr pill
                 peak_pill_y = y0 + 3
                 peak_pill_x = px_mm
 
-                # Collision check against total 24h pill if visible
                 tot_pill_x = W - PAD_R - 24 if total_24h >= 0.05 else -999
                 if tot_pill_x > 0 and abs(peak_pill_x - tot_pill_x) < 48:
                     peak_pill_x = max(PAD_L + 24, peak_pill_x - 46)
 
-                # Collision check against icon
                 if abs(peak_pill_x - (icon_x + 9)) < 42:
                     peak_pill_x = icon_x - 24
 
-                peak_arrow_poly = "0,5 -3.5,-1.5 3.5,-1.5"  # Downward arrow matching feels-like formatting
                 svg_parts.append(f'<rect x="{peak_pill_x-24}" y="{peak_pill_y}" width="48" height="14" fill="#d1d5db" stroke="#2980b9" stroke-width="0.85" rx="2.5"/>')
-                svg_parts.append(f'<g transform="translate({peak_pill_x-13}, {peak_pill_y+7})">{f"<polygon points=\\"{peak_arrow_poly}\\" fill=\\"#2980b9\\"/>"}</g>')
+                svg_parts.append(f'<g transform="translate({peak_pill_x-13}, {peak_pill_y+7})"><polygon points="0,5 -3.5,-1.5 3.5,-1.5" fill="#2980b9"/></g>')
                 svg_parts.append(f'<text x="{peak_pill_x+4}" y="{peak_pill_y+10.5}" font-size="9" font-weight="700" fill="#1f1f1f" text-anchor="middle">{max_mm:.1f}mm/hr</text>')
 
             max_h_val = max(hums_raw)
