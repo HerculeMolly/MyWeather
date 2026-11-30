@@ -233,7 +233,7 @@ TRANSLATIONS = {
         },
         "guide_md": """
 * **Temp / Feels-Like:** Red line is air temp; orange line & delta pill show feels-like variance. Shaded blue band highlights freezing ($0^\\circ\\text{C}$) conditions.
-* **Precip / Humidity:** Blue curve shows rain probability & peak mm/24h; teal line tracks humidity.
+* **Precip / Humidity:** Blue curve shows rain probability & peak mm/hr; teal line tracks humidity.
 * **Wind:** Slate grey lines track speed and gusts with direction arrows.
 * **Visibility:** Teal gradient highlights tracking haze and hazard thresholds.
 * **Pressure / UV / Pollen:** Supplemental environmental metrics.
@@ -261,7 +261,7 @@ TRANSLATIONS = {
         },
         "guide_md": """
 * **Température & Ressenti :** Ligne rouge (réel) & orange (ressenti).
-* **Précipitations & Humidité :** Risque de pluie, cumul mm & taux d'humidité.
+* **Précipitations & Humidité :** Risque de pluie, cumul mm/h & taux d'humidité.
 * **Vent :** Vitesse, rafales et orientation.
 * **Visibilité :** Suivi des seuils de brume et de brouillard.
         """,
@@ -329,8 +329,8 @@ st.markdown(
     """
     <style>
     .block-container {
-        padding-top: 0.2rem;
-        padding-bottom: 0.1rem;
+        padding-top: 0.1rem;
+        padding-bottom: 0.05rem;
         max-width: 600px;
         margin: 0 auto;
     }
@@ -394,7 +394,7 @@ st.markdown(
         gap: 6px !important;
         width: 100% !important;
         align-items: center !important;
-        margin-bottom: -8px !important;
+        margin-bottom: -6px !important;
     }
     .st-key-top_nav_bar div[data-testid="stColumn"] {
         flex: 0 0 calc(25% - 4.5px) !important;
@@ -409,8 +409,8 @@ st.markdown(
         text-overflow: ellipsis !important;
         font-size: 1.05rem !important;
         padding: 1px 2px !important;
-        min-height: 32px !important;
-        height: 32px !important;
+        min-height: 30px !important;
+        height: 30px !important;
     }
 
     /* Scrollable Expander Containers */
@@ -551,7 +551,7 @@ st.markdown(
         border-radius: 6px;
         overflow: hidden;
         margin-top: 2px;
-        margin-bottom: 4px;
+        margin-bottom: 2px;
         background-color: rgba(128, 128, 128, 0.03);
     }
 
@@ -563,7 +563,7 @@ st.markdown(
         display: flex;
         justify-content: space-between;
         align-items: center;
-        padding-top: 3px;
+        padding-top: 2px;
         border-top: 1px solid rgba(128, 128, 128, 0.3);
         margin-top: 2px;
         margin-bottom: 2px;
@@ -578,19 +578,19 @@ st.markdown(
         text-decoration: none;
         color: inherit;
         font-weight: 700;
-        font-size: 0.88rem;
+        font-size: 0.85rem;
     }
     .brand-sub {
-        font-size: 0.7rem;
+        font-size: 0.68rem;
         opacity: 0.8;
         font-weight: 600;
     }
 
     @media (min-width: 768px) {
-        .block-container { max-width: 768px !important; padding-top: 1rem; }
-        .footer-container { padding-top: 4px; margin-top: 2px; }
-        .brand-name { font-size: 0.98rem !important; }
-        .brand-sub { font-size: 0.78rem !important; }
+        .block-container { max-width: 768px !important; padding-top: 0.8rem; }
+        .footer-container { padding-top: 3px; margin-top: 2px; }
+        .brand-name { font-size: 0.95rem !important; }
+        .brand-sub { font-size: 0.75rem !important; }
     }
     </style>
     """,
@@ -712,7 +712,7 @@ def get_weather_smart_router(latitude, longitude, preferred="open_meteo"):
     return None, True, preferred
 
 
-# 6. Guaranteed Minimum-Duration Splash Sequence
+# 6. Natural Snappy Splash Sequence (No Artificial Delay)
 def get_encoded_logo(filename, label, size_px=50):
     try:
         with open(filename, "rb") as f:
@@ -761,7 +761,6 @@ if not st.session_state.has_seen_splash:
     ])
     opening_summer = f"Reaching out to {primary_label} for {city_name}..."
 
-    # Paint initial splash frame
     render_splash_frame(
         splash_placeholder,
         logo_summer_splash,
@@ -771,18 +770,16 @@ if not st.session_state.has_seen_splash:
         status_footer=f"CONNECTING • {primary_label.upper()}",
     )
 
-    # Fire weather & air-quality fetch concurrently in background thread
     with ThreadPoolExecutor(max_workers=2) as executor:
         weather_future = executor.submit(get_weather_smart_router, lat, lon, pref_src)
         aq_future = executor.submit(fetch_air_quality, lat, lon)
 
         start_ts = time.time()
-        min_duration = 2.85  # Enforce deliberate unhurried splash duration
         pivoted_ui = False
 
-        while not weather_future.done() or (time.time() - start_ts < min_duration):
+        while not weather_future.done():
             elapsed = time.time() - start_ts
-            if elapsed >= 1.25 and not weather_future.done() and not pivoted_ui:
+            if elapsed >= 1.25 and not pivoted_ui:
                 pivoted_ui = True
                 render_splash_frame(
                     splash_placeholder,
@@ -793,17 +790,7 @@ if not st.session_state.has_seen_splash:
                     w_line2="Well hurry up, my whiskers are frosted!",
                     status_footer=f"FAST-FAIL PIVOT • {backup_label.upper()}",
                 )
-            elif elapsed >= 0.50 and not pivoted_ui and not weather_future.done():
-                render_splash_frame(
-                    splash_placeholder,
-                    logo_summer_splash,
-                    logo_winter_splash,
-                    w_line1=opening_winter,
-                    s_line=opening_summer,
-                    w_line2="Well hurry up, I’m freezing!",
-                    status_footer=f"FETCHING • {primary_label.upper()}",
-                )
-            time.sleep(0.12)
+            time.sleep(0.10)
 
         data, is_stale, winning_source = weather_future.result()
         st.session_state.preferred_source = winning_source
@@ -985,23 +972,23 @@ loc2_pill = (
     else ""
 )
 
-logo_summer_html = get_encoded_logo("logo_summer.png", "Summer", 34)
-logo_winter_html = get_encoded_logo("logo_winter.png", "Winter", 34)
+logo_summer_html = get_encoded_logo("logo_summer.png", "Summer", 32)
+logo_winter_html = get_encoded_logo("logo_winter.png", "Winter", 32)
 
 st.markdown(
     f"""
-    <div style="display: flex; align-items: center; justify-content: space-between; width: 100%; margin-bottom: 4px;">
+    <div style="display: flex; align-items: center; justify-content: space-between; width: 100%; margin-bottom: 2px;">
         <div style="display: flex; flex-direction: column; min-width: 0; flex: 1;">
             <div style="display: flex; align-items: baseline; gap: 6px; white-space: nowrap;">
-                <span style="font-size: 1.3rem; font-weight: 800; line-height: 1.1; letter-spacing: -0.3px;">MyWeather</span>
-                <span class="{badge_cls}" style="font-size: 0.74rem; opacity: 0.8; font-weight: 700; letter-spacing: -0.2px;">{timestamp_str}</span>
-                <a href="?refresh=1" target="_self" title="Refresh" style="font-size: 0.82rem; text-decoration: none; background: rgba(128,128,128,0.12); padding: 1px 7px; border-radius: 4px; color: inherit; opacity: 0.85; margin-left: 4px;">🔄</a>
+                <span style="font-size: 1.25rem; font-weight: 800; line-height: 1.1; letter-spacing: -0.3px;">MyWeather</span>
+                <span class="{badge_cls}" style="font-size: 0.72rem; opacity: 0.8; font-weight: 700; letter-spacing: -0.2px;">{timestamp_str}</span>
+                <a href="?refresh=1" target="_self" title="Refresh" style="font-size: 0.8rem; text-decoration: none; background: rgba(128,128,128,0.12); padding: 1px 6px; border-radius: 4px; color: inherit; opacity: 0.85; margin-left: 4px;">🔄</a>
             </div>
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 2px; white-space: nowrap;">
-                <div style="font-size: 0.78rem; font-weight: 600; opacity: 0.85; overflow: hidden; text-overflow: ellipsis;">📍 {city_name}{loc2_pill}</div>
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 1px; white-space: nowrap;">
+                <div style="font-size: 0.76rem; font-weight: 600; opacity: 0.85; overflow: hidden; text-overflow: ellipsis;">📍 {city_name}{loc2_pill}</div>
             </div>
         </div>
-        <div style="display: flex; align-items: center; gap: 6px; margin-left: 8px;">
+        <div style="display: flex; align-items: center; gap: 6px; margin-left: 6px;">
             {logo_summer_html}
             {logo_winter_html}
         </div>
@@ -1011,14 +998,14 @@ st.markdown(
 )
 
 
-# 8. Synchronized SVG Chart Builder
+# 8. Synchronized SVG Chart Builder (Tighter 68px Heights)
 def build_svg_block(charts_to_render):
     W = 360
     PAD_L = 6
     PAD_R = 6
     PLOT_W = W - PAD_L - PAD_R
-    HEADER_H = 18
-    STRIP_H = 96
+    HEADER_H = 16
+    STRIP_H = 68  # ~30% reduced height for iPad space
 
     TOTAL_H = HEADER_H + len(charts_to_render) * STRIP_H
 
@@ -1080,7 +1067,7 @@ def build_svg_block(charts_to_render):
         svg_parts.append(f'<stop offset="87.5%" stop-color="#f1c40f" stop-opacity="0.5"/>')
         svg_parts.append(f'<stop offset="100%" stop-color="#d35400" stop-opacity="0.6"/>')
         svg_parts.append(f'</linearGradient></defs>')
-        svg_parts.append(f'<rect x="{dx1:.1f}" y="2" width="{span_w:.1f}" height="14" rx="2" fill="url(#{grad_id})"/>')
+        svg_parts.append(f'<rect x="{dx1:.1f}" y="2" width="{span_w:.1f}" height="12" rx="2" fill="url(#{grad_id})"/>')
 
     svg_parts.append(f'<line x1="0" y1="{HEADER_H}" x2="{W}" y2="{HEADER_H}" stroke="rgba(128,128,128,0.55)" stroke-width="1"/>')
     for i in range(0, 25, 4):
@@ -1088,7 +1075,7 @@ def build_svg_block(charts_to_render):
         xp = x_pos(i)
         anchor = "start" if i == 0 else ("end" if i == 24 else "middle")
         weight = "800" if i == 0 else "600"
-        svg_parts.append(f'<text x="{xp}" y="13" font-size="9.5" font-weight="{weight}" fill="currentColor" opacity="0.85" text-anchor="{anchor}">{lbl}</text>')
+        svg_parts.append(f'<text x="{xp}" y="11.5" font-size="9" font-weight="{weight}" fill="currentColor" opacity="0.85" text-anchor="{anchor}">{lbl}</text>')
 
     def make_points(vals, min_v, max_v, top_y, bot_y):
         span = max(max_v - min_v, 0.1)
@@ -1111,8 +1098,8 @@ def build_svg_block(charts_to_render):
     for row_idx, metric in enumerate(charts_to_render):
         y0 = HEADER_H + row_idx * STRIP_H
         y1 = y0 + STRIP_H
-        top_pad = y0 + 14
-        bot_pad = y1 - 10
+        top_pad = y0 + 22  # Shifted down below icon zone
+        bot_pad = y1 - 8
 
         for dx1, dx2 in day_rects:
             svg_parts.append(f'<rect x="{dx1:.1f}" y="{y0}" width="{max(1, dx2 - dx1):.1f}" height="{STRIP_H}" fill="rgba(255, 255, 255, 0.08)"/>')
@@ -1198,7 +1185,8 @@ def build_svg_block(charts_to_render):
             dx = max(PAD_L + 22, min(W - PAD_R - 22, dx))
 
             is_up = (max_diff >= 0)
-            poly_points = "0,-4.5 3.5,1 -3.5,1" if is_up else "0,4.5 3.5,-1 -3.5,-1"
+            # Taller arrow geometry as requested
+            poly_points = "0,-6 4.5,1.5 -4.5,1.5" if is_up else "0,6 4.5,-1.5 -4.5,-1.5"
             arrow_svg = f'<polygon points="{poly_points}" fill="#ef4444"/>'
             abs_diff_str = f"{abs(int(round(max_diff)))}°"
 
@@ -1243,21 +1231,31 @@ def build_svg_block(charts_to_render):
             svg_parts.append(f'<rect x="{px_prob-19}" y="{py_prob-7.5}" width="38" height="15" fill="#1f1f1f" stroke="#2980b9" stroke-width="0.75" rx="3"/>')
             svg_parts.append(f'<text x="{px_prob}" y="{py_prob+3.5}" font-size="11" font-weight="600" fill="#ffffff" text-anchor="middle">{max_prob}</text>')
 
+            # Peak Rain Rate Pill (Xmm/hr) with downward arrow and sliding collision avoidance
             max_mm = max(mms)
+            total_24h = sum(mms[:24])
             if max_mm > 0.0:
                 peak_idx = mms.index(max_mm)
-                px_mm, py_mm = pts_p[peak_idx]
-                px_mm = max(PAD_L + 22, min(W - PAD_R - 22, px_mm))
+                px_mm = pts_p[peak_idx][0]
+                px_mm = max(PAD_L + 24, min(W - PAD_R - 24, px_mm))
 
-                pill_top = py_mm + 4
-                if pill_top + 15 > y1 - 2:
-                    pill_top = py_mm - 19
-                    if abs(px_mm - px_prob) < 42 and abs(pill_top - (py_prob - 7.5)) < 17:
-                        pill_top = py_prob - 24
-                pill_top = max(y0 + 2, min(y1 - 17, pill_top))
+                # Default top position for peak mm/hr pill
+                peak_pill_y = y0 + 3
+                peak_pill_x = px_mm
 
-                svg_parts.append(f'<rect x="{px_mm-22}" y="{pill_top}" width="44" height="15" fill="#1f1f1f" stroke="#2980b9" stroke-width="0.75" rx="3"/>')
-                svg_parts.append(f'<text x="{px_mm}" y="{pill_top+11}" font-size="11" font-weight="600" fill="#ffffff" text-anchor="middle">{max_mm:.1f}mm</text>')
+                # Collision check against total 24h pill if visible
+                tot_pill_x = W - PAD_R - 24 if total_24h >= 0.05 else -999
+                if tot_pill_x > 0 and abs(peak_pill_x - tot_pill_x) < 48:
+                    peak_pill_x = max(PAD_L + 24, peak_pill_x - 46)
+
+                # Collision check against icon
+                if abs(peak_pill_x - (icon_x + 9)) < 42:
+                    peak_pill_x = icon_x - 24
+
+                peak_arrow_poly = "0,5 -3.5,-1.5 3.5,-1.5"  # Downward arrow matching feels-like formatting
+                svg_parts.append(f'<rect x="{peak_pill_x-24}" y="{peak_pill_y}" width="48" height="14" fill="#d1d5db" stroke="#2980b9" stroke-width="0.85" rx="2.5"/>')
+                svg_parts.append(f'<g transform="translate({peak_pill_x-13}, {peak_pill_y+7})">{f"<polygon points=\\"{peak_arrow_poly}\\" fill=\\"#2980b9\\"/>"}</g>')
+                svg_parts.append(f'<text x="{peak_pill_x+4}" y="{peak_pill_y+10.5}" font-size="9" font-weight="700" fill="#1f1f1f" text-anchor="middle">{max_mm:.1f}mm/hr</text>')
 
             max_h_val = max(hums_raw)
             min_h_val = min(hums_raw)
@@ -1274,12 +1272,11 @@ def build_svg_block(charts_to_render):
             if hhx > W - PAD_R - 45:
                 hhx = W - PAD_R - 45
 
-            total_24h = sum(mms[:24])
             tot_pill_x = W - PAD_R - 22 if total_24h >= 0.05 else -999
 
             if abs(hhx - px_prob) < 42 and abs(hhy - py_prob) < 18:
                 hhx = min(W - PAD_R - 22, hhx + 46) if hhx + 46 <= W - PAD_R - 22 else max(PAD_L + 22, hhx - 46)
-            if max_mm > 0.0 and abs(hhx - px_mm) < 44 and abs(hhy - (py_mm + 4)) < 18:
+            if max_mm > 0.0 and abs(hhx - peak_pill_x) < 44:
                 hhx = max(PAD_L + 22, hhx - 46)
             if tot_pill_x > 0 and abs(hhx - tot_pill_x) < 48 and abs(hhy - (y0 + 9.5)) < 20:
                 hhx = max(PAD_L + 22, hhx - 52)
@@ -1892,7 +1889,7 @@ st.markdown(
     """
     <div class="footer-container">
         <div>
-            <a href="https://buymeacoffee.com/herculemolly" target="_blank" style="text-decoration: none; background-color: #ffdd00; color: #000; padding: 3px 7px; border-radius: 6px; font-weight: 700; font-size: 0.72rem; white-space: nowrap;">☕ Buy me a coffee</a>
+            <a href="https://buymeacoffee.com/herculemolly" target="_blank" style="text-decoration: none; background-color: #ffdd00; color: #000; padding: 2px 6px; border-radius: 5px; font-weight: 700; font-size: 0.7rem; white-space: nowrap;">☕ Buy me a coffee</a>
         </div>
         <div class="brand-text">
             <a href="https://herculemolly.co.uk" target="_blank" class="brand-name">Hercule Molly</a>
