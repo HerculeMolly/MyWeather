@@ -1670,7 +1670,7 @@ with st.container(key="top_nav_bar"):
 
 
 # ==========================================
-# COMMA & MULTI-WORD SMART + TOP 3 PROXIMITY RESOLVER
+# UK-AWARE SMART LOCATION RESOLVER
 # ==========================================
 def resolve_location_string(query_str):
     q = query_str.strip()
@@ -1700,81 +1700,80 @@ def resolve_location_string(query_str):
     except Exception:
         pass
 
+    # If space-separated query without comma (e.g. "Greenwich London England"), pull filter tokens from extra words
+    if not filter_tokens and " " in search_name:
+        words = search_name.split()
+        search_name = words[0]
+        filter_tokens = [w.lower() for w in words[1:]]
+
     # 3. Query Open-Meteo Geocoding
-    def query_open_meteo_geo(name_str):
-        geo_url = f"https://geocoding-api.open-meteo.com/v1/search?name={quote(name_str)}&count=15&language=en&format=json"
+    try:
+        geo_url = f"https://geocoding-api.open-meteo.com/v1/search?name={quote(search_name)}&count=20&language=en&format=json"
         geo_res = requests.get(geo_url, timeout=3.5)
         if geo_res.status_code == 200:
-            return geo_res.json().get("results", [])
-        return []
+            g_data = geo_res.json()
+            if "results" in g_data and len(g_data["results"]) > 0:
+                candidates = g_data["results"]
+                scored = []
+                has_strong_hint_match = False
 
-    try:
-        candidates = query_open_meteo_geo(search_name)
+                for loc in candidates:
+                    name = loc.get("name", "")
+                    country = loc.get("country", "")
+                    admin1 = loc.get("admin1", "")
+                    admin2 = loc.get("admin2", "")
+                    admin3 = loc.get("admin3", "")
+                    pop = loc.get("population", 0) or 0
+                    c_code = loc.get("country_code", "").upper()
 
-        # Fallback: If multi-word query without comma (e.g. "Greenwich London UK") returned nothing,
-        # split first word as city name and remaining words as regional filter hints
-        if not candidates and " " in search_name and not filter_tokens:
-            words = search_name.split()
-            search_name = words[0]
-            filter_tokens = [w.lower() for w in words[1:]]
-            candidates = query_open_meteo_geo(search_name)
+                    label_parts = [name]
+                    if admin2 and admin2 != name:
+                        label_parts.append(admin2)
+                    elif admin1 and admin1 != name:
+                        label_parts.append(admin1)
+                    if country:
+                        label_parts.append(country)
+                    label = ", ".join(label_parts)
 
-        if candidates:
-            scored = []
-            has_strong_hint_match = False
-
-            for loc in candidates:
-                name = loc.get("name", "")
-                country = loc.get("country", "")
-                admin1 = loc.get("admin1", "")
-                admin2 = loc.get("admin2", "")
-                admin3 = loc.get("admin3", "")
-                pop = loc.get("population", 0) or 0
-                c_code = loc.get("country_code", "").upper()
-
-                label_parts = [name]
-                if admin2 and admin2 != name:
-                    label_parts.append(admin2)
-                elif admin1 and admin1 != name:
-                    label_parts.append(admin1)
-                if country:
-                    label_parts.append(country)
-                label = ", ".join(label_parts)
-
-                score = math.log10(pop + 10)
-                if c_code in ["GB", "UK"]:
-                    score += 5.0
-                elif c_code in ["FR", "DE", "IE", "NL", "BE", "ES", "IT"]:
-                    score += 2.0
-
-                matched_hints = 0
-                if filter_tokens:
+                    score = math.log10(pop + 10)
+                    
                     combined_meta = f"{admin1} {admin2} {admin3} {country} {c_code}".lower()
-                    for tok in filter_tokens:
-                        if tok == "uk":
-                            if c_code in ["GB", "UK"] or "united kingdom" in combined_meta:
+
+                    # Heavy boost for UK / Greater London / England matching intent
+                    if c_code in ["GB", "UK"] or "england" in combined_meta or "greater london" in combined_meta:
+                        score += 25.0
+
+                    matched_hints = 0
+                    if filter_tokens:
+                        for tok in filter_tokens:
+                            if tok in ["uk", "britain", "england", "london"]:
+                                if tok == "uk" and (c_code in ["GB", "UK"] or "united kingdom" in combined_meta):
+                                    matched_hints += 2
+                                elif tok == "england" and ("england" in combined_meta or c_code in ["GB", "UK"]):
+                                    matched_hints += 2
+                                elif tok == "london" and ("london" in combined_meta or "greater london" in combined_meta):
+                                    matched_hints += 3
+                            elif tok in combined_meta:
                                 matched_hints += 1
-                        elif tok in combined_meta:
-                            matched_hints += 1
 
-                    if matched_hints > 0:
-                        score += 20.0 * matched_hints
-                        has_strong_hint_match = True
+                        if matched_hints > 0:
+                            score += 40.0 * matched_hints
+                            has_strong_hint_match = True
 
-                scored.append((score, loc["latitude"], loc["longitude"], label))
+                    scored.append((score, loc["latitude"], loc["longitude"], label))
 
-            scored.sort(key=lambda x: x[0], reverse=True)
+                scored.sort(key=lambda x: x[0], reverse=True)
 
-            seen_coords = set()
-            top_results = []
-            for score, lat_v, lon_v, lbl in scored:
-                coord_key = (round(lat_v, 2), round(lon_v, 2))
-                if coord_key not in seen_coords:
-                    seen_coords.add(coord_key)
-                    top_results.append((lat_v, lon_v, lbl, has_strong_hint_match))
-                    if len(top_results) >= 3:
-                        break
-            return top_results
+                seen_coords = set()
+                top_results = []
+                for score, lat_v, lon_v, lbl in scored:
+                    coord_key = (round(lat_v, 2), round(lon_v, 2))
+                    if coord_key not in seen_coords:
+                        seen_coords.add(coord_key)
+                        top_results.append((lat_v, lon_v, lbl, has_strong_hint_match))
+                        if len(top_results) >= 3:
+                            break
+                return top_results
     except Exception:
         pass
     return []
