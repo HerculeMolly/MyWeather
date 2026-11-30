@@ -1670,86 +1670,111 @@ with st.container(key="top_nav_bar"):
 
 
 # ==========================================
-# COMMA-SMART + TOP 3 PROXIMITY RESOLVER
+# COMMA & MULTI-WORD SMART + TOP 3 PROXIMITY RESOLVER
 # ==========================================
 def resolve_location_string(query_str):
     q = query_str.strip()
-    filter_hint = None
+    filter_tokens = []
     search_name = q
 
+    # 1. Check lat,lon coordinates
     if "," in q:
         parts = q.split(",", 1)
         if len(parts) == 2:
             try:
                 lat_val = float(parts[0].strip())
                 lon_val = float(parts[1].strip())
-                return [(lat_val, lon_val, f"{lat_val}, {lon_val}", 0)]
+                return [(lat_val, lon_val, f"{lat_val}, {lon_val}", True)]
             except ValueError:
                 search_name = parts[0].strip()
-                filter_hint = parts[1].strip().lower()
+                filter_tokens = [t.strip().lower() for t in parts[1].replace(",", " ").split() if t.strip()]
 
-    # Check UK Postcode
+    # 2. Check UK Postcode
     try:
         q_up = search_name.upper().replace(" ", "")
         if 5 <= len(q_up) <= 7 and any(c.isdigit() for c in q_up):
             res = requests.get(f"https://api.postcodes.io/postcodes/{quote(q_up)}", timeout=3)
             if res.status_code == 200 and res.json().get("result"):
                 r = res.json()["result"]
-                return [(r["latitude"], r["longitude"], f"{r.get('admin_district', q_up)} ({search_name.upper()})", 0)]
+                return [(r["latitude"], r["longitude"], f"{r.get('admin_district', q_up)} ({search_name.upper()})", True)]
     except Exception:
         pass
 
-    # Query Open-Meteo Geocoding with clean base name
-    try:
-        geo_url = f"https://geocoding-api.open-meteo.com/v1/search?name={quote(search_name)}&count=12&language=en&format=json"
+    # 3. Query Open-Meteo Geocoding
+    def query_open_meteo_geo(name_str):
+        geo_url = f"https://geocoding-api.open-meteo.com/v1/search?name={quote(name_str)}&count=15&language=en&format=json"
         geo_res = requests.get(geo_url, timeout=3.5)
         if geo_res.status_code == 200:
-            g_data = geo_res.json()
-            if "results" in g_data and len(g_data["results"]) > 0:
-                candidates = g_data["results"]
-                scored = []
-                for loc in candidates:
-                    name = loc.get("name", "")
-                    country = loc.get("country", "")
-                    admin1 = loc.get("admin1", "")
-                    admin2 = loc.get("admin2", "")
-                    pop = loc.get("population", 0) or 0
+            return geo_res.json().get("results", [])
+        return []
 
-                    label_parts = [name]
-                    if admin2 and admin2 != name:
-                        label_parts.append(admin2)
-                    elif admin1 and admin1 != name:
-                        label_parts.append(admin1)
-                    if country:
-                        label_parts.append(country)
-                    label = ", ".join(label_parts)
+    try:
+        candidates = query_open_meteo_geo(search_name)
 
-                    score = math.log10(pop + 10)
-                    c_code = loc.get("country_code", "").upper()
-                    if c_code in ["GB", "UK"]:
-                        score += 5.0
-                    elif c_code in ["FR", "DE", "IE", "NL", "BE", "ES", "IT"]:
-                        score += 2.0
+        # Fallback: If multi-word query without comma (e.g. "Greenwich London UK") returned nothing,
+        # split first word as city name and remaining words as regional filter hints
+        if not candidates and " " in search_name and not filter_tokens:
+            words = search_name.split()
+            search_name = words[0]
+            filter_tokens = [w.lower() for w in words[1:]]
+            candidates = query_open_meteo_geo(search_name)
 
-                    if filter_hint:
-                        combined_meta = f"{admin1} {admin2} {country} {c_code}".lower()
-                        if filter_hint in combined_meta:
-                            score += 20.0
+        if candidates:
+            scored = []
+            has_strong_hint_match = False
 
-                    scored.append((score, loc["latitude"], loc["longitude"], label))
+            for loc in candidates:
+                name = loc.get("name", "")
+                country = loc.get("country", "")
+                admin1 = loc.get("admin1", "")
+                admin2 = loc.get("admin2", "")
+                admin3 = loc.get("admin3", "")
+                pop = loc.get("population", 0) or 0
+                c_code = loc.get("country_code", "").upper()
 
-                scored.sort(key=lambda x: x[0], reverse=True)
+                label_parts = [name]
+                if admin2 and admin2 != name:
+                    label_parts.append(admin2)
+                elif admin1 and admin1 != name:
+                    label_parts.append(admin1)
+                if country:
+                    label_parts.append(country)
+                label = ", ".join(label_parts)
 
-                seen_coords = set()
-                top_results = []
-                for score, lat_v, lon_v, lbl in scored:
-                    coord_key = (round(lat_v, 2), round(lon_v, 2))
-                    if coord_key not in seen_coords:
-                        seen_coords.add(coord_key)
-                        top_results.append((lat_v, lon_v, lbl, score))
-                        if len(top_results) >= 3:
-                            break
-                return top_results
+                score = math.log10(pop + 10)
+                if c_code in ["GB", "UK"]:
+                    score += 5.0
+                elif c_code in ["FR", "DE", "IE", "NL", "BE", "ES", "IT"]:
+                    score += 2.0
+
+                matched_hints = 0
+                if filter_tokens:
+                    combined_meta = f"{admin1} {admin2} {admin3} {country} {c_code}".lower()
+                    for tok in filter_tokens:
+                        if tok == "uk":
+                            if c_code in ["GB", "UK"] or "united kingdom" in combined_meta:
+                                matched_hints += 1
+                        elif tok in combined_meta:
+                            matched_hints += 1
+
+                    if matched_hints > 0:
+                        score += 20.0 * matched_hints
+                        has_strong_hint_match = True
+
+                scored.append((score, loc["latitude"], loc["longitude"], label))
+
+            scored.sort(key=lambda x: x[0], reverse=True)
+
+            seen_coords = set()
+            top_results = []
+            for score, lat_v, lon_v, lbl in scored:
+                coord_key = (round(lat_v, 2), round(lon_v, 2))
+                if coord_key not in seen_coords:
+                    seen_coords.add(coord_key)
+                    top_results.append((lat_v, lon_v, lbl, has_strong_hint_match))
+                    if len(top_results) >= 3:
+                        break
+            return top_results
     except Exception:
         pass
     return []
@@ -1842,7 +1867,8 @@ if st.session_state.active_expander == "loc":
             if submitted1 and q1.strip():
                 results = resolve_location_string(q1)
                 if results:
-                    if len(results) == 1 or ("," in q1):
+                    is_direct = (len(results) == 1) or results[0][3]
+                    if is_direct:
                         c_lat, c_lon, c_lbl, _ = results[0]
                         display_name = nick1.strip() if nick1.strip() else c_lbl
                         st.session_state.lat, st.session_state.lon, st.session_state.city = c_lat, c_lon, display_name
@@ -1897,7 +1923,8 @@ if st.session_state.active_expander == "loc":
             if submitted2 and q2.strip():
                 results2 = resolve_location_string(q2)
                 if results2:
-                    if len(results2) == 1 or ("," in q2):
+                    is_direct2 = (len(results2) == 1) or results2[0][3]
+                    if is_direct2:
                         c_lat, c_lon, c_lbl, _ = results2[0]
                         display_name2 = nick2.strip() if nick2.strip() else c_lbl
                         st.session_state.loc2 = {"lat": c_lat, "lon": c_lon, "name": display_name2}
@@ -2013,23 +2040,4 @@ elif st.session_state.active_expander == "guide":
 
 else:
     if st.session_state.active_expander != "overlay":
-        build_svg_block(st.session_state.graph_order[:4])
-    else:
-        build_svg_block(st.session_state.graph_order[4:])
-
-
-# 9. Footer Branding
-st.markdown(
-    """
-    <div class="footer-container">
-        <div>
-            <a href="https://buymeacoffee.com/herculemolly" target="_blank" style="text-decoration: none; background-color: #ffdd00; color: #000; padding: 2px 6px; border-radius: 5px; font-weight: 700; font-size: 0.7rem; white-space: nowrap;">☕ Buy me a coffee</a>
-        </div>
-        <div class="brand-text">
-            <a href="https://herculemolly.co.uk" target="_blank" class="brand-name">Hercule Molly</a>
-            <span class="brand-sub">Quality Woodcraft Gifts</span>
-        </div>
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
+        build_svg_block(st.session_state.graph_order[:
