@@ -2040,4 +2040,23 @@ elif st.session_state.active_expander == "guide":
 
 else:
     if st.session_state.active_expander != "overlay":
-        build_svg_block(st.session_state.graph_order[:
+        build_svg_block(st.session_state.graph_order[:4])
+    else:
+        build_svg_block(st.session_state.graph_order[4:])
+
+
+# 9. Footer Branding
+st.markdown(
+    """
+    <div class="footer-container">
+        <div>
+            <a href="https://buymeacoffee.com/herculemolly" target="_blank" style="text-decoration: none; background-color: #ffdd00; color: #000; padding: 2px 6px; border-radius: 5px; font-weight: 700; font-size: 0.7rem; white-space: nowrap;">☕ Buy me a coffee</a>
+        </div>
+        <div class="brand-text">
+            <a href="https://herculemolly.co.uk" target="_blank" class="brand-name">Hercule Molly</a>
+            <span class="brand-sub">Quality Woodcraft Gifts</span>
+        </div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
